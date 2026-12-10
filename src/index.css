@@ -199,6 +199,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .spotlight::before,
   .spotlight::after {
-    transition: none;
+    display: none;
   }
 }

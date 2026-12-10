@@ -75,9 +75,10 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Element | Tab Order | Enter/Space | Escape | Arrow Keys |
 |---------|-----------|-------------|--------|------------|
 | Skip to content | 1 | Jumps to `main` | — | — |
-| Nav tabs | 2–5 | Glide to section, focus its heading | — | — |
-| Theme toggle | 6 | Switch theme, announce it | — | — |
-| New goal | 7 | Open drawer on New goal | — | — |
+| Brand link | 2 | Scroll to top | — | — |
+| Nav tabs | 3–6 | Glide to section, focus its heading | — | — |
+| Theme toggle | 7 | Switch theme, announce it | — | — |
+| New goal | 8 | Open drawer on New goal | — | — |
 | Pause live figures | in hero | Pause or resume tickers, pulse, shimmer | — | — |
 | Projection chart | in hero | — | Hide tooltip | ←/→ markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | — | — |
@@ -86,8 +87,8 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End |
 | Filters | ledger | Select filter | — | — |
 | Redirect / Undo | per row | Toggle redirect | — | — |
-| Hold to break seal | per sealed vault | Open confirm, focus "Break seal" | Cancel confirm | — |
-| Vault chevron | per vault | Open or close its drawer | — | — |
+| Vault chevron | per vault, before the hold button | Open or close its drawer | — | — |
+| Hold to break seal | per sealed vault, after the chevron | Open confirm, focus "Break seal" | Cancel confirm | — |
 | Drawer | modal | — | Close, return focus | Tabs: ←/→ |
 
 ### Screen Reader

@@ -36,7 +36,7 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
   useEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
-    const target = vault.sealed ? sealedRow.current?.querySelector('button') : sealButton.current;
+    const target = vault.sealed ? sealedRow.current?.querySelector<HTMLButtonElement>('[data-hold] button') : sealButton.current;
     target?.focus();
   });
 
@@ -93,13 +93,25 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
         </div>
 
         <div ref={sealedRow} className="mt-[18px] grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-3">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={drawerId}
+            aria-label={`Show what's inside ${vault.name}`}
+            onClick={toggle}
+            className={`col-start-2 row-start-1 grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
+          >
+            <motion.span animate={{ rotate: open ? 180 : 0 }} transition={springs.soft} className="grid">
+              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+            </motion.span>
+          </button>
           {vault.sealed ? (
             <>
-              {/* The seal sits above the hold button, which gets the full row: at 174 px a shared row wrapped its label. */}
+              {/* The seal sits above the hold button, which gets the full row (the chevron precedes it in the DOM, so Tab follows the visual order): at 174 px a shared row wrapped its label. */}
               <div className="col-start-1 row-start-1 justify-self-start">
                 <WaxSeal stamp={stamp} />
               </div>
-              <div className="col-span-2 row-start-2 flex">
+              <div data-hold className="col-span-2 row-start-2 flex">
                 <HoldToBreak label="Hold to break seal" name={vault.name} onComplete={unseal} />
               </div>
             </>
@@ -113,18 +125,6 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
               Seal vault<span className="sr-only">: {vault.name}</span>
             </button>
           )}
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={drawerId}
-            aria-label={`Show what's inside ${vault.name}`}
-            onClick={toggle}
-            className={`col-start-2 row-start-1 grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
-          >
-            <motion.span animate={{ rotate: open ? 180 : 0 }} transition={springs.soft} className="grid">
-              <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
-            </motion.span>
-          </button>
         </div>
       </div>
 

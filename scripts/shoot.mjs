@@ -1172,12 +1172,15 @@ async function effectsPass(browser, theme) {
   if (!none.hover || none.display !== 'none') fail(`spotlight ${theme}: not off under hover: none ${JSON.stringify(none)}`);
   await touch.context.close();
 
-  // Reduced motion: the fade is instant.
+  // Reduced motion: the spotlight layers are not rendered.
   const rm = await freshPage(browser, theme, { width: 1440, height: 900 }, { reducedMotion: 'reduce' });
   await rm.page.goto(url, { waitUntil: 'load' });
   await rm.page.waitForTimeout(1500);
-  const dur = await rm.page.evaluate(() => getComputedStyle(document.querySelector('.spotlight'), '::before').transitionDuration);
-  if (dur !== '0s') fail(`spotlight ${theme}: reduced motion transition ${dur}`);
+  const shown = await rm.page.evaluate(() => {
+    const el = document.querySelector('.spotlight');
+    return [getComputedStyle(el, '::before').display, getComputedStyle(el, '::after').display];
+  });
+  if (shown.join() !== 'none,none') fail(`spotlight ${theme}: reduced motion display ${shown.join()}`);
   await rm.context.close();
 }
 
@@ -1228,15 +1231,17 @@ async function keyboardPass(browser, theme) {
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     const order = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 8; i++) {
       await page.keyboard.press('Tab');
       order.push(await activeName(page));
     }
-    const navStart = order.indexOf('Overview');
-    const navOk =
-      navStart >= 1 && order.slice(navStart, navStart + 4).join('|') === 'Overview|Purchase Targets|Cashflow|Vaults';
-    const after = order.slice(navStart + 4);
-    row(navOk && /^Switch to/.test(after[0] ?? '') && after[1] === 'New goal', `Tab order skip, nav (${order.slice(navStart, navStart + 4).join(', ')}), theme toggle, New goal`);
+    // Stops 1 to 8 as numbered in the audit table.
+    const brand = /^Fluff Fund/.test(order[1] ?? '');
+    const navOk = order.slice(2, 6).join('|') === 'Overview|Purchase Targets|Cashflow|Vaults';
+    row(
+      order[0] === 'Skip to content' && brand && navOk && /^Switch to/.test(order[6] ?? '') && order[7] === 'New goal',
+      `Tab stops 1 skip, 2 brand, 3-6 nav, 7 theme toggle, 8 New goal (${order.map((n, i) => `${i + 1} ${n.slice(0, 14)}`).join(', ')})`,
+    );
     // Tab order so far: skip, brand link, 4 nav links, toggle, New goal (the table counts the nav as 2 to 5).
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
@@ -1431,7 +1436,18 @@ async function keyboardPass(browser, theme) {
   // Vaults: hold button and chevron.
   {
     const { context, page } = await start();
-    await tabTo(page, /^Hold to break seal on Treasury Bill Ladder/, 'the Treasury hold button');
+    await tabTo(page, /^Show what's inside Treasury Bill Ladder/, 'the Treasury chevron');
+    const chev = page.getByRole('button', { name: /Show what's inside Treasury Bill Ladder/ });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    const open = await chev.getAttribute('aria-expanded');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    const shut = await chev.getAttribute('aria-expanded');
+    row(open === 'true' && shut === 'false', `Enter opens the vault drawer, Space closes it (${open}, ${shut})`);
+    await page.keyboard.press('Tab');
+    const afterChevron = await activeName(page);
+    row(/^Hold to break seal on Treasury Bill Ladder/.test(afterChevron), `Tab from the vault chevron reaches the hold button (${afterChevron})`);
     const group = page.getByRole('group', { name: 'Break the seal on Treasury Bill Ladder?' });
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
@@ -1444,15 +1460,6 @@ async function keyboardPass(browser, theme) {
     const spaceOk = (await group.count()) === 1 && (await activeName(page)) === 'Break seal';
     await page.keyboard.press('Escape');
     row(enterOk && cancelled && spaceOk, 'Enter and Space open the confirm on "Break seal"; Esc cancels and refocuses the hold button');
-    await tabTo(page, /^Show what's inside Treasury Bill Ladder/, 'the Treasury chevron');
-    const chev = page.getByRole('button', { name: /Show what's inside Treasury Bill Ladder/ });
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
-    const open = await chev.getAttribute('aria-expanded');
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(500);
-    const shut = await chev.getAttribute('aria-expanded');
-    row(open === 'true' && shut === 'false', `Enter opens the vault drawer, Space closes it (${open}, ${shut})`);
     await context.close();
   }
 }

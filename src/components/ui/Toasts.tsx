@@ -6,7 +6,9 @@ import { appStore, useApp } from '../../state/store';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
-/** Newest toast only. Toasts with Undo wait for the person; others close after 6 s unless hovered or focused. Announcing is the store's job. *//** The toast's text and buttons fade in 0.06 s apart, after the pill itself. */
+/** Newest toast only. Toasts with Undo wait for the person; others close after 6 s unless hovered or focused. Announcing is the store's job. */
+
+/** The toast's text and buttons fade in 0.06 s apart, after the pill itself. */
 const part = (index: number) => ({
   initial: { opacity: 0 },
   animate: { opacity: 1 },
