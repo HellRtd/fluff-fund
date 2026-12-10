@@ -14,6 +14,7 @@ import {
 } from '../lib/finance';
 import { formatMoney, type Cents } from '../lib/money';
 import { createSeedState } from '../lib/seed';
+import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
 
 export interface UiState {
@@ -236,6 +237,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
 
       resetDemo() {
         set({ data: createSeedState(new Date()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId } });
+        saveState(safeLocalStorage(), get().data);
       },
 
       openDrawer(tab, focusGoalId) {
@@ -279,7 +281,27 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
   });
 }
 
-export const appStore = createAppStore(createSeedState(new Date()));
+export const appStore = createAppStore(loadState(safeLocalStorage(), new Date()));
+
+const SAVE_DEBOUNCE_MS = 250;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+appStore.subscribe((state, prev) => {
+  if (state.data === prev.data) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
+    saveState(safeLocalStorage(), appStore.getState().data);
+  }, SAVE_DEBOUNCE_MS);
+});
+// A pending debounced save must not be lost when the tab closes or reloads.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (saveTimer === undefined) return;
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    saveState(safeLocalStorage(), appStore.getState().data);
+  });
+}
 
 export function useApp<T>(selector: (s: AppStore) => T): T {
   return useStore(appStore, selector);

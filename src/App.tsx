@@ -1,5 +1,7 @@
 import { MotionConfig } from 'framer-motion';
 import { useEffect } from 'react';
+import { LeakAnalyzer } from './components/cashflow/LeakAnalyzer';
+import { SurplusSplit } from './components/cashflow/SurplusSplit';
 import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
@@ -50,7 +52,16 @@ export default function App() {
             {SECTIONS.map((s) => (
               <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
                 <SectionHeader id={s.id} title={s.title} intro={s.intro} />
-                {s.id === 'targets' ? <GoalGrid /> : <div className="grid grid-cols-12 gap-6" />}
+                {s.id === 'targets' ? (
+                  <GoalGrid />
+                ) : s.id === 'cashflow' ? (
+                  <div className="grid grid-cols-12 gap-6">
+                    <LeakAnalyzer />
+                    <SurplusSplit />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-12 gap-6" />
+                )}
               </section>
             ))}
           </main>

@@ -9,7 +9,7 @@ import { AllocationSlider } from './AllocationSlider';
 const SHADE_PCT = [100, 72, 50, 34, 22, 14, 10, 8] as const;
 export const goalShade = (i: number) =>
   `color-mix(in srgb, var(--accent) ${SHADE_PCT[i % SHADE_PCT.length]}%, var(--shade-base))`;
-const LEFTOVER_HATCH = 'repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px)';
+export const LEFTOVER_HATCH = 'repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px)';
 const RING_MS = 1200;
 
 interface AllocateTabProps {

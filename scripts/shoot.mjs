@@ -150,6 +150,58 @@ async function quickFundRoundTrip(page, theme) {
   if (undone !== 'Rs 480,000') fail(`safe to spend after undo: "${undone}"`);
 }
 
+async function cashflowPass(browser, theme) {
+  // Fresh context: empty localStorage, so the seed is what this group sees.
+  const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
+  const targets = page.locator('#targets');
+  const etaBefore = norm(await targets.textContent());
+  const fitness = () => page.getByRole('button', { name: /^Redirect 15 days sooner: Fitness club, Rs 18,500\.00/ });
+  await fitness().scrollIntoViewIfNeeded();
+  await fitness().click();
+  await page.waitForTimeout(500);
+  const etaAfter = norm(await targets.textContent());
+  console.log(`  redirect Fitness club: Leica card text changed ${etaBefore !== etaAfter}`);
+  if (etaBefore === etaAfter) fail('Leica card ETA did not change after redirect');
+  const live = norm(await page.locator('[role="status"]').first().textContent());
+  console.log(`  announcement: "${live}"`);
+  if (live !== 'Fitness club redirected. Leica Q3 is 15 days sooner.') fail(`redirect announcement: "${live}"`);
+  const footer = await page.getByText(/^Redirecting Rs\s18,500 a month brings Leica Q3/).count();
+  if (footer !== 1) fail('redirect summary line missing');
+  await page.locator('#cashflow').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(outDir, `cashflow-${theme}-redirected.png`) });
+  await runAxe(page, `${theme} 1440 cashflow redirected`);
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(SETTLE_MS);
+  const undo = page.getByRole('button', { name: /^15 days sooner, undo redirect of Fitness club/ });
+  const kept = await undo.count();
+  console.log(`  after reload: Fitness club still redirected ${kept === 1}`);
+  if (kept !== 1) fail('redirect did not persist across reload');
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(SETTLE_MS);
+  const reset = await safeToSpend(page);
+  const back = await fitness().count();
+  console.log(`  after clearing localStorage: ${reset}, Fitness club redirectable ${back === 1}`);
+  if (reset !== 'Rs 480,000') fail(`safe to spend after clear: "${reset}"`);
+  if (back !== 1) fail('seed ledger not restored after clearing localStorage');
+
+  // Filters and the no-primary state.
+  await page.getByRole('button', { name: /^Impulse/ }).click();
+  const ledgerRows = page.locator('#cashflow ul').first().locator('> li');
+  await page.waitForFunction(() => document.querySelectorAll('#cashflow ul')[0].children.length === 6, null, { timeout: 4000 }).catch(() => {});
+  const impulseRows = await ledgerRows.count();
+  if (impulseRows !== 6) fail(`Impulse filter shows ${impulseRows} rows`);
+  await page.getByRole('button', { name: /^All/ }).click();
+  await page.getByRole('button', { name: 'Adjust allocation' }).last().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await context.close();
+}
+
 async function menuPass(page, theme) {
   const trigger = page.getByRole('button', { name: 'More options for Tokyo Sabbatical Fund' });
   await trigger.click();
@@ -455,6 +507,8 @@ try {
     await menuPass(desk.page, theme);
     await drawerPass(desk.page, theme);
     await desk.context.close();
+
+    await cashflowPass(browser, theme);
 
     const mobile = await openPage(browser, theme, { width: 390, height: 844 });
     await mobile.page.screenshot({ path: path.join(outDir, `mobile-390-${theme}.png`), fullPage: true });

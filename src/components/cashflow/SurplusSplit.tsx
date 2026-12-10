@@ -1,0 +1,157 @@
+import { motion } from 'framer-motion';
+import { formatMoney } from '../../lib/money';
+import { springs } from '../../motion/springs';
+import { appStore, useApp, useModel } from '../../state/store';
+import { goalShade, LEFTOVER_HATCH } from '../drawer/AllocateTab';
+import { Card } from '../ui/Card';
+
+const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '0%');
+
+export function SurplusSplit() {
+  const model = useModel();
+  const profile = useApp((s) => s.data.profile);
+  const ledger = useApp((s) => s.data.ledger);
+  const redirectedIds = useApp((s) => s.data.redirectedIds);
+
+  const surplus = Math.max(0, model.surplusCents);
+  const recurring = ledger
+    .filter((i) => i.kind === 'recurring' && !redirectedIds.includes(i.id))
+    .reduce((s, i) => s + i.amountCents, 0);
+  const discretionary = recurring + profile.impulseMonthlyAverageCents;
+  const income = profile.netIncomeCents;
+  const funnelStart = income > 0 ? ((profile.fixedCostsCents + discretionary) / income) * 100 : 0;
+
+  const incomeBar = [
+    { key: 'fixed', label: 'Fixed', cents: profile.fixedCostsCents, cls: 'bg-fg/8 text-muted' },
+    { key: 'disc', label: 'Discretionary', cents: discretionary, cls: 'bg-fg/15 text-ink' },
+    { key: 'surplus', label: 'Surplus', cents: surplus, cls: 'bg-accent-fill text-on-accent' },
+  ];
+
+  const goals = model.goals.filter((g) => !g.funded);
+  const primary = goals.find((g) => g.isPrimary);
+  const leftover = Math.max(0, model.leftoverCents);
+  const legend = [
+    ...goals.map((g, i) => ({
+      key: g.goal.id,
+      name: g.goal.shortName,
+      cents: g.effectiveAllocationCents,
+      style: { background: goalShade(i) },
+    })),
+    {
+      key: 'leftover',
+      name: primary ? `Leftover for ${primary.goal.shortName}` : 'Unassigned',
+      cents: leftover,
+      style: { backgroundImage: LEFTOVER_HATCH },
+    },
+  ];
+
+  return (
+    <Card radius="card" className="col-span-12 flex flex-col gap-[22px] p-6 md:p-7 lg:col-span-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="m-0 font-serif text-[34px] leading-none font-normal">Surplus split</h3>
+          <p className="m-0 mt-1.5 text-[13px] text-muted">Where each month’s surplus goes</p>
+        </div>
+        <div className="text-right">
+          <div className="font-mono text-[22px] tnum">{formatMoney(model.surplusCents)}</div>
+          <div className="text-xs text-muted">a month</div>
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-2 flex justify-between text-xs text-muted">
+          <span>Net income</span>
+          <span className="font-mono tnum">{formatMoney(income)}</span>
+        </div>
+        <div aria-hidden="true" className="flex h-[34px] gap-[3px]">
+          {incomeBar.map((b) => (
+            <motion.div
+              key={b.key}
+              animate={{ flexGrow: Math.max(b.cents, 1) }}
+              initial={false}
+              transition={springs.soft}
+              style={{ flexBasis: 0, minWidth: 0 }}
+            >
+              <div data-anim="income-seg" className={`flex h-full items-center overflow-hidden rounded-lg px-2.5 ${b.cls}`}>
+                <span className="truncate text-[11px] whitespace-nowrap">{b.label}</span>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+        <svg
+          viewBox="0 0 100 40"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="block h-12 w-full overflow-visible"
+        >
+          <g data-anim="funnel">
+            <motion.path
+              initial={false}
+              animate={{ d: `M${funnelStart.toFixed(2)},0 L100,0 L100,40 L0,40 Z` }}
+              transition={springs.soft}
+              fill="var(--accent)"
+              fillOpacity={0.1}
+            />
+            <motion.path
+              initial={false}
+              animate={{ d: `M${funnelStart.toFixed(2)},0 L0,40` }}
+              transition={springs.soft}
+              fill="none"
+              stroke="var(--accent)"
+              strokeOpacity={0.45}
+              strokeWidth={0.4}
+              strokeDasharray="1 1"
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        </svg>
+        <div aria-hidden="true" className="flex h-[34px] gap-[3px]">
+          {legend.map((l) => (
+            <motion.div
+              key={l.key}
+              animate={{ flexGrow: Math.max(l.cents, 1) }}
+              initial={false}
+              transition={springs.soft}
+              style={{ flexBasis: 0, minWidth: 0 }}
+            >
+              <div data-anim="split-seg" className="h-full rounded-lg" style={l.style} />
+            </motion.div>
+          ))}
+        </div>
+      </div>
+
+      <ul className="m-0 list-none p-0">
+        {legend.map((l) => (
+          <li key={l.key} className="flex items-center gap-3 border-b border-fg/5 py-[9px]">
+            <span aria-hidden="true" className="size-2.5 flex-none rounded-[3px]" style={l.style} />
+            <span className="min-w-0 flex-1 truncate text-[13px]">{l.name}</span>
+            <span className="font-mono text-[13px] tnum">{formatMoney(l.cents)}</span>
+            <span className="w-10 text-right font-mono text-[11px] text-muted tnum">{pct(l.cents, surplus)}</span>
+          </li>
+        ))}
+      </ul>
+
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-muted marker:content-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent">
+          Fixed costs breakdown
+        </summary>
+        <ul className="m-0 list-none p-0">
+          {profile.fixedBreakdown.map((f) => (
+            <li key={f.label} className="flex justify-between border-b border-fg/5 py-2 text-[13px]">
+              <span>{f.label}</span>
+              <span className="font-mono tnum">{formatMoney(f.cents)}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <button
+        type="button"
+        onClick={() => appStore.getState().openDrawer('allocate')}
+        className="mt-auto h-12 rounded-full border border-fg/14 bg-fg/5 font-medium text-ink hover:border-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+      >
+        Adjust allocation
+      </button>
+    </Card>
+  );
+}
