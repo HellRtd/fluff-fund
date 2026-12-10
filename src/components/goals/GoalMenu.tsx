@@ -114,6 +114,7 @@ export function GoalMenu({ goalId, name }: GoalMenuProps) {
               }}
               type="button"
               role="menuitem"
+              onBlur={() => setArmed(false)}
               className={`${ITEM} ${armed ? 'font-medium text-accent' : ''}`}
               onClick={() => {
                 if (!armed) {

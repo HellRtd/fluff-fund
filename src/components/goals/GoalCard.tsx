@@ -50,9 +50,13 @@ export function GoalCard({ gm }: { gm: GoalModel }) {
     title.current?.focus();
     setPulsing(true);
     appStore.getState().clearHighlight();
+  }, [highlighted]);
+
+  useEffect(() => {
+    if (!pulsing) return;
     const t = setTimeout(() => setPulsing(false), 1400);
     return () => clearTimeout(t);
-  }, [highlighted]);
+  }, [pulsing]);
 
   const titleId = `goal-${goal.id}-title`;
   const saved = formatMoney(goal.savedCents);

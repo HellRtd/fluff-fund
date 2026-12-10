@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { springs } from '../../motion/springs';
-import { useApp } from '../../state/store';
+import { appStore, useApp } from '../../state/store';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
@@ -14,6 +14,14 @@ export function Toasts() {
   const [held, setHeld] = useState(false);
   const id = toast?.id;
   const sticky = Boolean(toast?.undo);
+
+  // A new toast replaces older ones for good, and starts unheld.
+  useEffect(() => {
+    setHeld(false);
+    if (!id) return;
+    const { toasts, dismissToast } = appStore.getState();
+    for (const t of toasts) if (t.id !== id) dismissToast(t.id);
+  }, [id]);
 
   useEffect(() => {
     if (!id || sticky || held) return;
