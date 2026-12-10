@@ -73,7 +73,7 @@ html {
   scroll-padding-top: 104px;
 }
 
-@media (max-width: 47.99rem) {
+@media (max-width: 63.99rem) {
   html {
     scroll-padding-bottom: 96px;
   }

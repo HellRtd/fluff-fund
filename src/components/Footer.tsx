@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { useApp } from '../state/store';
+
+/** Reset needs a second click. It stays armed until focus leaves or Esc, with no timer (WCAG 2.2.1). */
+function ResetButton() {
+  const [armed, setArmed] = useState(false);
+  const resetDemo = useApp((s) => s.resetDemo);
+  const announce = useApp((s) => s.announce);
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (!armed) return setArmed(true);
+        setArmed(false);
+        resetDemo();
+        announce('Demo data reset');
+      }}
+      onBlur={() => setArmed(false)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setArmed(false);
+      }}
+      className={`h-11 rounded-full border px-5 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${
+        armed ? 'border-accent text-accent' : 'border-fg/12 text-muted hover:text-ink'
+      }`}
+    >
+      {armed ? 'Click again to reset' : 'Reset demo data'}
+    </button>
+  );
+}
+
+export function Footer() {
+  return (
+    <footer className="mt-[120px] flex flex-wrap items-end justify-between gap-8 border-t border-fg/8 pt-10 pb-28 lg:pb-14">
+      <div>
+        <p data-anim="footer-line" className="m-0 max-w-[620px] font-serif text-balance text-[36px] leading-[1.05] tracking-[-0.01em] md:text-[44px]">
+          A private reserve for things worth waiting for.
+        </p>
+        <p className="m-0 mt-3.5 text-[13px] text-muted">Data stays in this browser.</p>
+      </div>
+      <ResetButton />
+    </footer>
+  );
+}

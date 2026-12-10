@@ -1,10 +1,58 @@
+import { MotionConfig } from 'framer-motion';
+import { useEffect } from 'react';
+import { Footer } from './components/Footer';
+import { Header } from './components/header/Header';
+import { HeroCard } from './components/hero/HeroCard';
+import { Announcer } from './components/ui/Announcer';
+import { SectionHeader } from './components/ui/SectionHeader';
+import { SkipLink } from './components/ui/SkipLink';
+import { useOpening } from './motion/opening';
+import { SmoothScrollProvider } from './motion/SmoothScroll';
+
+const SECTIONS = [
+  {
+    id: 'targets',
+    title: 'Purchase targets',
+    intro:
+      'Star one goal as your Primary Focus and every unassigned rupee of surplus goes to it. Quick deposits come out of what is safe to spend.',
+  },
+  {
+    id: 'cashflow',
+    title: 'Cashflow',
+    intro: 'Every leak you plug goes to your Primary Focus. The ledger shows how many days each one buys back.',
+  },
+  {
+    id: 'vaults',
+    title: 'Vaults',
+    intro:
+      'Where the money actually sleeps. Seal a vault to keep its cash out of what is safe to spend. Breaking a seal takes a two-second hold.',
+  },
+];
+
 export default function App() {
+  // Task 8 moves this into the opening timeline.
+  useEffect(() => useOpening.getState().reveal(), []);
+
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="text-center">
-        <p className="font-serif text-4xl italic">Fluff Fund</p>
-        <p className="mt-1 font-mono text-[9px] tracking-[0.24em] text-muted">PRIVATE RESERVE // 01</p>
-      </div>
-    </div>
+    <MotionConfig reducedMotion="user">
+      <SmoothScrollProvider>
+        <SkipLink />
+        <Announcer />
+        <div className="mx-auto max-w-[1360px] px-5 pt-5 md:px-10">
+          <Header />
+          <main id="main" tabIndex={-1} className="outline-none">
+            <h1 className="sr-only">Fluff Fund</h1>
+            <HeroCard />
+            {SECTIONS.map((s) => (
+              <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
+                <SectionHeader id={s.id} title={s.title} intro={s.intro} />
+                <div className="grid grid-cols-12 gap-6" />
+              </section>
+            ))}
+          </main>
+          <Footer />
+        </div>
+      </SmoothScrollProvider>
+    </MotionConfig>
   );
 }
