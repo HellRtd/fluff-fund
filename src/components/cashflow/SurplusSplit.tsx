@@ -1,6 +1,7 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronDown } from 'lucide-react';
 import { formatMoney } from '../../lib/money';
-import { springs } from '../../motion/springs';
+import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp, useModel } from '../../state/store';
 import { goalShade, LEFTOVER_HATCH } from '../drawer/AllocateTab';
 import { Card } from '../ui/Card';
@@ -22,9 +23,9 @@ export function SurplusSplit() {
   const funnelStart = income > 0 ? ((profile.fixedCostsCents + discretionary) / income) * 100 : 0;
 
   const incomeBar = [
-    { key: 'fixed', label: 'Fixed', cents: profile.fixedCostsCents, cls: 'bg-fg/8 text-muted' },
-    { key: 'disc', label: 'Discretionary', cents: discretionary, cls: 'bg-fg/15 text-ink' },
-    { key: 'surplus', label: 'Surplus', cents: surplus, cls: 'bg-accent-fill text-on-accent' },
+    { key: 'fixed', label: 'Fixed', cents: profile.fixedCostsCents, cls: 'bg-fg/8' },
+    { key: 'disc', label: 'Discretionary', cents: discretionary, cls: 'bg-fg/15' },
+    { key: 'surplus', label: 'Surplus', cents: surplus, cls: 'bg-accent-fill' },
   ];
 
   const goals = model.goals.filter((g) => !g.funded);
@@ -64,6 +65,16 @@ export function SurplusSplit() {
           <span>Net income</span>
           <span className="font-mono tnum">{formatMoney(income)}</span>
         </div>
+        {/* The segments can be 34 px wide, so their names live here, where they always fit. */}
+        <ul className="m-0 mb-2.5 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted">
+          {incomeBar.map((b) => (
+            <li key={b.key} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className={`size-2.5 rounded-[3px] border border-fg/10 ${b.cls}`} />
+              {b.label}
+              <span className="font-mono text-ink tnum">{formatMoney(b.cents)}</span>
+            </li>
+          ))}
+        </ul>
         <div aria-hidden="true" className="flex h-[34px] gap-[3px]">
           {incomeBar.map((b) => (
             <motion.div
@@ -73,9 +84,7 @@ export function SurplusSplit() {
               transition={springs.soft}
               style={{ flexBasis: 0, minWidth: 0 }}
             >
-              <div data-anim="income-seg" className={`flex h-full items-center overflow-hidden rounded-lg px-2.5 ${b.cls}`}>
-                <span className="truncate text-[11px] whitespace-nowrap">{b.label}</span>
-              </div>
+              <div data-anim="income-seg" className={`h-full rounded-lg ${b.cls}`} />
             </motion.div>
           ))}
         </div>
@@ -122,19 +131,33 @@ export function SurplusSplit() {
       </div>
 
       <ul className="m-0 list-none p-0">
-        {legend.map((l) => (
-          <li key={l.key} className="flex items-center gap-3 border-b border-fg/5 py-[9px]">
+        <AnimatePresence initial={false}>
+        {legend.map((l, index) => (
+          <motion.li
+            key={l.key}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.4, ease: EASE_OUT_EXPO, delay: index * 0.06 } }}
+            exit={{ opacity: 0, transition: { duration: 0.4, ease: EASE_OUT_EXPO, delay: index * 0.06 } }}
+            className="flex items-center gap-3 border-b border-fg/5 py-[9px]"
+          >
             <span aria-hidden="true" className="size-2.5 flex-none rounded-[3px]" style={l.style} />
-            <span className="min-w-0 flex-1 truncate text-[13px]">{l.name}</span>
+            <span className="min-w-0 flex-1 text-[13px] break-words">{l.name}</span>
             <span className="font-mono text-[13px] tnum">{formatMoney(l.cents)}</span>
             <span className="w-10 text-right font-mono text-[11px] text-muted tnum">{pct(l.cents, surplus)}</span>
-          </li>
+          </motion.li>
         ))}
+        </AnimatePresence>
       </ul>
 
       <details className="group">
-        <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-muted marker:content-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-[13px] text-muted marker:content-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
           Fixed costs breakdown
+          <ChevronDown
+            size={16}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="shrink-0 transition-transform duration-300 ease-out-expo group-open:rotate-180 motion-reduce:transition-none"
+          />
         </summary>
         <ul className="m-0 list-none p-0">
           {profile.fixedBreakdown.map((f) => (

@@ -6,12 +6,15 @@
 // touch swipes that scroll the sheet without moving a slider; grabbing a thumb keeps its value),
 // checks motion safety (reduced motion shows everything in its final state; the intro curtain shows,
 // lifts and skips on a key or press; the drawer keeps the wheel; Tab focus is never under the header
-// or nav pill; nav anchors land the section title below the header), and exits 1 on any error or violation.
+// or nav pill; nav anchors land the section title below the header), then the Task 9 pass: reflow and clipping at
+// 320, 390, 768, 1440 px and 400% zoom, the film grain and card spotlight, a keyboard walkthrough of the audit's
+// Keyboard Navigation table, and the contrast table (scripts/contrast.mjs). Exits 1 on any error or violation.
 // Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { checkContrast } from './contrast.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -687,6 +690,8 @@ async function reducedMotionPass(browser, theme) {
         const vw = innerWidth;
         const vh = innerHeight;
         const covers = [...document.querySelectorAll('[aria-hidden="true"]')].filter((el) => {
+          // The film grain is a fixed, pointer-transparent 3% texture; noisePass checks its attributes.
+          if (el.hasAttribute('data-noise')) return false;
           if (getComputedStyle(el).position !== 'fixed') return false;
           const b = el.getBoundingClientRect();
           return b.left <= 0 && b.top <= 0 && b.right >= vw && b.bottom >= vh;
@@ -958,53 +963,559 @@ async function anchorPass(browser, theme) {
   await context.close();
 }
 
+// ---- Final pass (Task 9): responsive, spotlight, keyboard walkthrough, contrast ----
+
+/** True when `locator`'s text sits on one line (every client rect of its text shares a top). */
+const oneLine = (locator) =>
+  locator.evaluate((el) => {
+    const tops = new Set();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const parent = n.parentElement;
+      // Skip visually hidden suffixes: they are 1 px boxes whose words stack.
+      if (!n.textContent.trim() || (getComputedStyle(parent).position === 'absolute' && parent.clientWidth <= 1)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top / 4));
+    }
+    return tops.size <= 1;
+  });
+
+/** Text cut off by an ellipsis or a clipped box, anywhere on the page. */
+const clippedText = (page) =>
+  page.evaluate(() => {
+    const bad = [];
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.closest('[aria-hidden="true"], .sr-only, .visually-hidden')) continue;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'inline') continue;
+      if (cs.position === 'absolute' && el.clientWidth <= 1) continue; // visually hidden (sr-only at a breakpoint)
+      const clips = cs.overflowX !== 'visible' || cs.textOverflow === 'ellipsis';
+      if (clips && el.scrollWidth > el.clientWidth + 1) bad.push(`${el.tagName.toLowerCase()} "${el.textContent.trim().slice(0, 30)}" ${el.scrollWidth}>${el.clientWidth}`);
+    }
+    return bad;
+  });
+
+/** Layout checks shared by every width and by the 400% zoom emulation. */
+async function layoutChecks(page, label, { full }) {
+  await checkReflow(page, label);
+  const total = page.locator('main span.sr-only').filter({ hasText: /^Rs\s7,947,000$/ }).locator('..').first();
+  if ((await total.count()) === 0) fail(`${label}: hero total "Rs 7,947,000" not found`);
+  else {
+    // Odometer digits sit in fixed slots: one line means every slot shares a top and the box is one line tall.
+    const line = await total.evaluate((el) => {
+      const tops = new Set([...el.querySelectorAll('[aria-hidden="true"] > span')].map((n) => Math.round(n.getBoundingClientRect().top)));
+      return { tops: tops.size, height: el.getBoundingClientRect().height, right: Math.round(el.getBoundingClientRect().right), vw: innerWidth, font: parseFloat(getComputedStyle(el).fontSize) };
+    });
+    if (line.tops !== 1 || line.height > line.font * 1.5 || line.right > line.vw) fail(`${label}: "Rs 7,947,000" wraps ${JSON.stringify(line)}`);
+  }
+
+  // "Discretionary" is visible in full beside the income bar, whatever width its segment has.
+  const legendLabel = page.locator('#cashflow li').filter({ hasText: /^Discretionary/ }).first();
+  await legendLabel.scrollIntoViewIfNeeded();
+  const fits = await legendLabel.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return b.width > 0 && el.scrollWidth <= el.clientWidth + 1 && b.left >= 0 && b.right <= innerWidth;
+  });
+  if (!fits) fail(`${label}: the "Discretionary" label is cut off or off screen`);
+
+  // Seal controls stay on one line. A short press on a sealed vault opens its confirm.
+  await page.locator('#vaults').scrollIntoViewIfNeeded();
+  const hold = page.locator('#vaults button', { hasText: /^Hold to break seal/ }).first();
+  if (!(await oneLine(hold.locator('span').first()))) fail(`${label}: "Hold to break seal" wraps`);
+  await hold.click();
+  for (const name of ['Break seal', 'Keep sealed']) {
+    const b = page.locator('#vaults').getByRole('button', { name, exact: true }).first();
+    if (!(await oneLine(b))) fail(`${label}: "${name}" wraps`);
+  }
+  await page.keyboard.press('Escape');
+
+  // Fixed-costs chevron: present and rotates with the open state.
+  await page.locator('#cashflow summary').scrollIntoViewIfNeeded();
+  const chev = page.locator('#cashflow summary svg');
+  if ((await chev.count()) !== 1) fail(`${label}: fixed-costs summary has no chevron`);
+  else {
+    const turn = async () => chev.evaluate((el) => getComputedStyle(el).rotate);
+    const closed = await turn();
+    await page.locator('#cashflow summary').click();
+    await page.waitForTimeout(500);
+    const open = await turn();
+    await page.locator('#cashflow summary').click();
+    if (closed === open) fail(`${label}: the chevron does not turn when the fixed costs open`);
+  }
+
+  const clipped = await clippedText(page);
+  console.log(`  layout ${label}: ${clipped.length} clipped text node(s)`);
+  for (const c of clipped.slice(0, 6)) fail(`${label}: clipped text ${c}`);
+  if (full) await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+async function responsivePass(browser, theme) {
+  for (const [name, viewport] of [
+    ['mobile-320', { width: 320, height: 640 }],
+    ['mobile-390', { width: 390, height: 844 }],
+    ['tablet-768', { width: 768, height: 1024 }],
+    ['desktop-1440', { width: 1440, height: 900 }],
+  ]) {
+    const { context, page } = await openPage(browser, theme, viewport);
+    const label = `${theme} ${viewport.width}px`;
+    if (viewport.width === 768) await page.screenshot({ path: path.join(outDir, `tablet-768-${theme}.png`), fullPage: true });
+    await layoutChecks(page, label, { full: true });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await checkReflow(page, `${label} after checks`);
+    await page.locator('#vaults').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(outDir, `${name}-${theme}-vaults.png`) });
+    await context.close();
+  }
+  // 400% zoom: a 360 x 800 viewport at device scale 4 (1440 device px across).
+  const { context, page } = await openPage(browser, theme, { width: 360, height: 800 }, { deviceScaleFactor: 4 });
+  await layoutChecks(page, `${theme} 400% zoom`, { full: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(outDir, `zoom-400-${theme}.png`), scale: 'css' });
+  await context.close();
+}
+
+/** Noise overlay and card spotlight. */
+async function effectsPass(browser, theme) {
+  const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
+  const noise = await page.evaluate(() => {
+    const els = document.querySelectorAll('svg[data-noise]');
+    const el = els[0];
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    const turb = el.querySelector('feTurbulence');
+    return {
+      count: els.length,
+      position: cs.position,
+      z: cs.zIndex,
+      opacity: cs.opacity,
+      events: cs.pointerEvents,
+      hidden: el.getAttribute('aria-hidden'),
+      type: turb?.getAttribute('type'),
+      freq: turb?.getAttribute('baseFrequency'),
+      octaves: turb?.getAttribute('numOctaves'),
+      stitch: turb?.getAttribute('stitchTiles'),
+      animated: el.querySelectorAll('animate, animateTransform, set').length,
+    };
+  });
+  console.log(`  noise ${theme}: ${JSON.stringify(noise)}`);
+  if (!noise || noise.count !== 1) fail('noise overlay: expected exactly one');
+  else if (
+    noise.position !== 'fixed' || noise.z !== '100' || noise.opacity !== '0.03' || noise.events !== 'none' ||
+    noise.hidden !== 'true' || noise.type !== 'fractalNoise' || noise.freq !== '0.8' || noise.octaves !== '3' ||
+    noise.stitch !== 'stitch' || noise.animated !== 0
+  ) fail(`noise overlay attributes wrong: ${JSON.stringify(noise)}`);
+
+  // Hover: the ring lights at the pointer without touching React state, and the card keeps its radius and focus ring.
+  const card = page.locator('#targets [data-rise] .spotlight').first();
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 40);
+  await page.mouse.move(box.x + 140, box.y + 90);
+  await page.waitForTimeout(700);
+  const lit = await card.evaluate((el) => {
+    const before = getComputedStyle(el, '::before');
+    return {
+      opacity: before.opacity,
+      x: el.style.getPropertyValue('--x'),
+      y: el.style.getPropertyValue('--y'),
+      image: before.backgroundImage,
+      composite: before.maskComposite || before.webkitMaskComposite,
+      radius: before.borderTopLeftRadius,
+      events: before.pointerEvents,
+      cardRadius: getComputedStyle(el).borderTopLeftRadius,
+    };
+  });
+  console.log(`  spotlight ${theme}: ${JSON.stringify({ ...lit, image: lit.image.slice(0, 40) })}`);
+  if (lit.opacity !== '1') fail(`spotlight ${theme}: ::before opacity ${lit.opacity} on hover`);
+  if (lit.x !== '140px' || lit.y !== '90px') fail(`spotlight ${theme}: --x/--y "${lit.x}" "${lit.y}", expected 140px 90px`);
+  if (!/260px/.test(lit.image) || !/radial-gradient/.test(lit.image)) fail(`spotlight ${theme}: gradient "${lit.image}"`);
+  if (!/exclude|xor/.test(lit.composite)) fail(`spotlight ${theme}: mask composite "${lit.composite}"`);
+  if (lit.radius !== lit.cardRadius || lit.cardRadius !== '24px') fail(`spotlight ${theme}: radius ${lit.radius} vs card ${lit.cardRadius}`);
+  await page.screenshot({ path: path.join(outDir, `spotlight-${theme}.png`) });
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(700);
+  const off = await card.evaluate((el) => getComputedStyle(el, '::before').opacity);
+  if (off !== '0') fail(`spotlight ${theme}: ::before opacity ${off} when the pointer leaves`);
+
+  // Vault card keeps its 20 px radius and its brushed overlay.
+  const vault = await page.locator('#vaults .spotlight').first().evaluate((el) => ({
+    radius: getComputedStyle(el).borderTopLeftRadius,
+    inner: getComputedStyle(el.firstElementChild).backgroundImage.includes('repeating-linear-gradient'),
+    before: getComputedStyle(el, '::before').borderTopLeftRadius,
+  }));
+  if (vault.radius !== '20px' || vault.before !== '20px' || !vault.inner) fail(`spotlight ${theme}: vault ${JSON.stringify(vault)}`);
+
+  // A focus ring on a control inside a card is unchanged.
+  await page.getByRole('button', { name: /^\+\s*Rs\s*50,000 to Leica Q3/ }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const ring = await page.evaluate(() => {
+    const cs = getComputedStyle(document.activeElement);
+    return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
+  });
+  if (ring.style === 'none' || ring.width !== '2px' || ring.offset !== '3px') fail(`spotlight ${theme}: focus ring ${JSON.stringify(ring)}`);
+  await context.close();
+
+  // Touch: hover is off, so the layers are not rendered.
+  const touch = await freshPage(browser, theme, { width: 390, height: 844 }, { hasTouch: true, isMobile: true });
+  await touch.page.goto(url, { waitUntil: 'load' });
+  await touch.page.waitForTimeout(1500);
+  const none = await touch.page.evaluate(() => ({
+    hover: matchMedia('(hover: none)').matches,
+    display: getComputedStyle(document.querySelector('.spotlight'), '::before').display,
+  }));
+  console.log(`  spotlight touch ${theme}: ${JSON.stringify(none)}`);
+  if (!none.hover || none.display !== 'none') fail(`spotlight ${theme}: not off under hover: none ${JSON.stringify(none)}`);
+  await touch.context.close();
+
+  // Reduced motion: the fade is instant.
+  const rm = await freshPage(browser, theme, { width: 1440, height: 900 }, { reducedMotion: 'reduce' });
+  await rm.page.goto(url, { waitUntil: 'load' });
+  await rm.page.waitForTimeout(1500);
+  const dur = await rm.page.evaluate(() => getComputedStyle(document.querySelector('.spotlight'), '::before').transitionDuration);
+  if (dur !== '0s') fail(`spotlight ${theme}: reduced motion transition ${dur}`);
+  await rm.context.close();
+}
+
+// ---- Keyboard walkthrough: the Keyboard Navigation table, row by row ----
+
+const activeName = (page) =>
+  page.evaluate(() => {
+    const e = document.activeElement;
+    return (e.getAttribute('aria-label') || e.textContent || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+  });
+
+/** Presses Tab until the active element's name matches `re`; returns the names passed. Fails after `max` presses. */
+async function tabTo(page, re, what, max = 140) {
+  const seen = [];
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab');
+    const name = await activeName(page);
+    seen.push(name);
+    if (re.test(name)) return seen;
+  }
+  fail(`keyboard: Tab never reached ${what}`);
+  return null;
+}
+
+async function keyboardPass(browser, theme) {
+  const row = (ok, msg) => {
+    console.log(`  key ${theme}: ${msg} ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) fail(`keyboard ${theme}: ${msg}`);
+  };
+  const start = async () => {
+    const c = await freshPage(browser, theme, { width: 1440, height: 900 });
+    await c.page.goto(url, { waitUntil: 'load' });
+    await c.page.evaluate(() => document.fonts.ready);
+    await c.page.waitForTimeout(2200);
+    return c;
+  };
+  const dialog = (page) => page.getByRole('dialog');
+  const status = async (page) => norm(await page.locator('[role="status"]').first().textContent());
+
+  // Rows 1 to 4: skip link, nav tabs, theme toggle, New goal. Tab order is checked as a sequence.
+  {
+    const { context, page } = await start();
+    await page.keyboard.press('Tab');
+    row((await activeName(page)) === 'Skip to content', 'Tab 1 is "Skip to content"');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(800);
+    row(await page.evaluate(() => document.activeElement?.id === 'main' && location.hash === '#main'), 'Enter on the skip link focuses main');
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForTimeout(1500);
+    const order = [];
+    for (let i = 0; i < 9; i++) {
+      await page.keyboard.press('Tab');
+      order.push(await activeName(page));
+    }
+    const navStart = order.indexOf('Overview');
+    const navOk =
+      navStart >= 1 && order.slice(navStart, navStart + 4).join('|') === 'Overview|Purchase Targets|Cashflow|Vaults';
+    const after = order.slice(navStart + 4);
+    row(navOk && /^Switch to/.test(after[0] ?? '') && after[1] === 'New goal', `Tab order skip, nav (${order.slice(navStart, navStart + 4).join(', ')}), theme toggle, New goal`);
+    // Tab order so far: skip, brand link, 4 nav links, toggle, New goal (the table counts the nav as 2 to 5).
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForTimeout(1500);
+    await tabTo(page, /^Vaults$/, 'the Vaults nav link');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(2200);
+    const landed = await page.evaluate(() => ({ id: document.activeElement?.id, top: Math.round(document.getElementById('vaults-title').getBoundingClientRect().top) }));
+    row(landed.id === 'vaults-title' && landed.top >= 80 && landed.top <= 160, `Enter on a nav tab glides and focuses its heading (top ${landed.top} px)`);
+    await context.close();
+  }
+  {
+    const { context, page } = await start();
+    await tabTo(page, /^Switch to/, 'the theme toggle');
+    const before = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    const flipped = await page.evaluate(() => document.documentElement.dataset.theme);
+    const said = await status(page);
+    row(flipped !== before && /theme/i.test(said), `Enter on the theme toggle switches ${before} to ${flipped} and announces "${said}"`);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(700);
+    row((await page.evaluate(() => document.documentElement.dataset.theme)) === before, 'Space on the theme toggle switches back');
+    await tabTo(page, /^New goal$/, 'New goal');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(900);
+    row(
+      (await dialog(page).isVisible()) && (await dialog(page).getByRole('tab', { name: 'New goal' }).getAttribute('aria-selected')) === 'true',
+      'Enter on New goal opens the drawer on the New goal tab',
+    );
+    // Drawer: tabs answer left and right arrows; Esc closes and returns focus.
+    await tabTo(page, /^(New goal|Allocate surplus)$/, 'a drawer tab');
+    const tabsNow = async () => page.evaluate(() => [...document.querySelectorAll('[role="dialog"] [role="tab"]')].map((t) => t.getAttribute('aria-selected')).join());
+    const t0 = await tabsNow();
+    await page.keyboard.press('ArrowRight');
+    const t1 = await tabsNow();
+    const focusedTab = await page.evaluate(() => document.activeElement?.getAttribute('role'));
+    await page.keyboard.press('ArrowLeft');
+    const t2 = await tabsNow();
+    row(t0 === t2 && t1 !== t0 && focusedTab === 'tab', `Drawer tabs: ArrowRight then ArrowLeft move selection (${t0} -> ${t1} -> ${t2})`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    row((await dialog(page).count()) === 0 && (await activeName(page)) === 'New goal', 'Esc closes the drawer and refocuses New goal');
+    await context.close();
+  }
+
+  // Pause live figures, then the chart.
+  {
+    const { context, page } = await start();
+    await tabTo(page, /^Pause live figures$/, 'Pause live figures');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    const paused = await activeName(page);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    const resumed = await activeName(page);
+    row(paused === 'Resume live figures' && resumed === 'Pause live figures', `Enter pauses, Space resumes (${paused} / ${resumed})`);
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForTimeout(1500);
+    await tabTo(page, /^Projected savings/, 'the projection chart');
+    const readout = () => page.locator('[aria-label^="Projected savings"] [aria-live="polite"]').textContent().then(norm);
+    const tooltips = () => page.locator('[aria-label^="Projected savings"] > div.pointer-events-none.rounded-2xl').count();
+    await page.keyboard.press('ArrowRight');
+    const r1 = await readout();
+    await page.keyboard.press('ArrowRight');
+    const r2 = await readout();
+    row(/fully funded/.test(r1) && /fully funded/.test(r2) && r1 !== r2, `Chart arrows step markers ("${r1}" then "${r2}")`);
+    await page.keyboard.press('Home');
+    const home = await readout();
+    await page.keyboard.press('End');
+    const end = await readout();
+    row(home !== end && /fully funded/.test(home) && /fully funded/.test(end), `Chart Home and End jump to the ends ("${home}" / "${end}")`);
+    await page.keyboard.press('ArrowLeft');
+    row((await readout()) !== end, 'Chart ArrowLeft steps back from the end');
+    const shown = await tooltips();
+    await page.keyboard.press('Escape');
+    row(shown === 1 && (await tooltips()) === 0, 'Esc hides the chart tooltip');
+    await context.close();
+  }
+
+  // Cards: star, quick-fund with Undo, menu.
+  {
+    const { context, page } = await start();
+    const pressed = (n) => page.getByRole('button', { name: `Make ${n} your Primary Focus` }).getAttribute('aria-pressed');
+    await tabTo(page, /^Make Tokyo Sabbatical Fund your Primary Focus$/, 'the Tokyo star');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    const set = [await pressed('Tokyo Sabbatical Fund'), await pressed('Leica Q3 Camera')];
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    const cleared = await pressed('Tokyo Sabbatical Fund');
+    row(set.join() === 'true,false' && cleared === 'false', `Enter sets Primary Focus, Space clears it (${set.join()} then ${cleared})`);
+    await tabTo(page, /^\+ Rs 50,000 to Tokyo/, 'Tokyo quick-fund');
+    const before = await safeToSpend(page);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    const after = await safeToSpend(page);
+    const undoVisible = await page.getByRole('button', { name: 'Undo' }).isVisible();
+    row(before === 'Rs 480,000' && after === 'Rs 430,000' && undoVisible, `Enter on quick-fund deposits (${before} to ${after}) and shows a toast with Undo`);
+    await context.close();
+  }
+  {
+    const { context, page } = await start();
+    await tabTo(page, /^\+ Rs 10,000 to Tokyo/, 'Tokyo +10,000');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    const spaced = await safeToSpend(page);
+    row(spaced === 'Rs 470,000', `Space on quick-fund deposits (${spaced})`);
+    for (let i = 0; i < 200 && !(await activeName(page)).startsWith('Undo'); i++) await page.keyboard.press('Shift+Tab');
+    const onUndo = (await activeName(page)).startsWith('Undo');
+    if (onUndo) {
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(500);
+    }
+    row(onUndo && (await safeToSpend(page)) === 'Rs 480,000', 'Enter on Undo restores the deposit');
+    await context.close();
+  }
+  {
+    const { context, page } = await start();
+    await tabTo(page, /^More options for Tokyo Sabbatical Fund$/, 'the Tokyo menu');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    const first = await activeName(page);
+    await page.keyboard.press('ArrowDown');
+    const second = await activeName(page);
+    await page.keyboard.press('ArrowUp');
+    const back = await activeName(page);
+    row(first === 'Adjust allocation' && second !== first && back === first, `Menu: Enter focuses the first item, arrows move (${first} / ${second} / ${back})`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    const menuGone = (await page.getByRole('menuitem').count()) === 0;
+    row((await activeName(page)) === 'More options for Tokyo Sabbatical Fund' && menuGone, `Esc closes the menu (${menuGone}) and refocuses its trigger ("${await activeName(page)}")`);
+
+    // Allocation slider: arrows, Shift, Home, End, Esc.
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1300);
+    const slider = dialog(page).getByRole('slider', { name: 'Tokyo Sabbatical Fund' });
+    const val = async () => Number(await slider.getAttribute('aria-valuenow'));
+    const focusedSlider = await slider.evaluate((el) => el === document.activeElement);
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(250);
+    const h = await val();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(250);
+    const a = await val();
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.waitForTimeout(250);
+    const sh = await val();
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(250);
+    const l = await val();
+    await page.keyboard.press('End');
+    await page.waitForTimeout(250);
+    const e = await val();
+    const max = Number(await slider.getAttribute('aria-valuemax'));
+    row(
+      focusedSlider && h === 0 && a === 100000 && sh === 1100000 && l === 1000000 && e === max && max > 1100000,
+      `Slider: Home ${h}, Right ${a} (Rs 1,000), Shift+Right ${sh} (Rs 10,000 more), Left ${l}, End ${e} of ${max}`,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    row((await dialog(page).count()) === 0, 'Esc on the slider closes the drawer');
+    await context.close();
+  }
+
+  // Ledger: filters, redirect and undo.
+  {
+    const { context, page } = await start();
+    const rows = () => page.locator('#cashflow li:has(button)').count();
+    await tabTo(page, /^Recurring \d+$/, 'the Recurring filter');
+    const all = await rows();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1500);
+    const pressedNow = await page.getByRole('button', { name: /^Recurring/ }).getAttribute('aria-pressed');
+    const recurring = await rows();
+    row(pressedNow === 'true' && recurring < all && recurring > 0, `Enter selects a filter (${all} rows to ${recurring})`);
+    await tabTo(page, /^Redirect .*Daraz|^Redirect .*Netflix/, 'a Redirect button');
+    const name = await activeName(page);
+    const merchant = /Netflix/.test(name) ? 'Netflix' : 'Daraz';
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    const undo = await page.getByRole('button', { name: new RegExp(`undo redirect of ${merchant}`) }).count();
+    const kept = await page.evaluate(() => /undo/.test(document.activeElement?.textContent ?? ''));
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(700);
+    const undone = await page.getByRole('button', { name: new RegExp(`^Redirect .*${merchant}`) }).count();
+    row(undo === 1 && kept && undone === 1, `Enter redirects ${merchant}, Space undoes it, focus stays on the button`);
+    await context.close();
+  }
+
+  // Vaults: hold button and chevron.
+  {
+    const { context, page } = await start();
+    await tabTo(page, /^Hold to break seal on Treasury Bill Ladder/, 'the Treasury hold button');
+    const group = page.getByRole('group', { name: 'Break the seal on Treasury Bill Ladder?' });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    const enterOk = (await group.count()) === 1 && (await activeName(page)) === 'Break seal';
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    const cancelled = (await group.count()) === 0 && /^Hold to break seal/.test(await activeName(page));
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    const spaceOk = (await group.count()) === 1 && (await activeName(page)) === 'Break seal';
+    await page.keyboard.press('Escape');
+    row(enterOk && cancelled && spaceOk, 'Enter and Space open the confirm on "Break seal"; Esc cancels and refocuses the hold button');
+    await tabTo(page, /^Show what's inside Treasury Bill Ladder/, 'the Treasury chevron');
+    const chev = page.getByRole('button', { name: /Show what's inside Treasury Bill Ladder/ });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    const open = await chev.getAttribute('aria-expanded');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    const shut = await chev.getAttribute('aria-expanded');
+    row(open === 'true' && shut === 'false', `Enter opens the vault drawer, Space closes it (${open}, ${shut})`);
+    await context.close();
+  }
+}
+
+
+// SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
+const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
     console.log(`theme ${theme}`);
 
-    const desk = await openPage(browser, theme, { width: 1440, height: 900 });
-    await desk.page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}.png`), fullPage: true });
-    await runAxe(desk.page, `${theme} 1440`);
-    await checkGridDesktop(desk.page, `${theme} 1440`);
-    await desk.page.evaluate(() => window.scrollTo(0, 0));
-    await desk.page.keyboard.press('Tab');
-    const first = await desk.page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
-    console.log(`  first Tab focuses: "${first}"`);
-    if (first !== 'Skip to content') fail(`first Tab focused "${first}"`);
-    await quickFundRoundTrip(desk.page, theme);
-    await menuPass(desk.page, theme);
-    await drawerPass(desk.page, theme);
-    await desk.context.close();
+    if (!FINAL_ONLY) {
+      const desk = await openPage(browser, theme, { width: 1440, height: 900 });
+      await desk.page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}.png`), fullPage: true });
+      await runAxe(desk.page, `${theme} 1440`);
+      await checkGridDesktop(desk.page, `${theme} 1440`);
+      await desk.page.evaluate(() => window.scrollTo(0, 0));
+      await desk.page.keyboard.press('Tab');
+      const first = await desk.page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+      console.log(`  first Tab focuses: "${first}"`);
+      if (first !== 'Skip to content') fail(`first Tab focused "${first}"`);
+      await quickFundRoundTrip(desk.page, theme);
+      await menuPass(desk.page, theme);
+      await drawerPass(desk.page, theme);
+      await desk.context.close();
 
-    await cashflowPass(browser, theme);
-    await vaultPass(browser, theme);
+      await cashflowPass(browser, theme);
+      await vaultPass(browser, theme);
 
-    const mobile = await openPage(browser, theme, { width: 390, height: 844 });
-    await mobile.page.screenshot({ path: path.join(outDir, `mobile-390-${theme}.png`), fullPage: true });
-    await runAxe(mobile.page, `${theme} 390`);
-    await checkReflow(mobile.page, `${theme} 390px`);
-    await checkGridMobile(mobile.page, `${theme} 390`);
-    await drawerMobile(mobile.page, theme);
-    await mobile.context.close();
+      const mobile = await openPage(browser, theme, { width: 390, height: 844 });
+      await mobile.page.screenshot({ path: path.join(outDir, `mobile-390-${theme}.png`), fullPage: true });
+      await runAxe(mobile.page, `${theme} 390`);
+      await checkReflow(mobile.page, `${theme} 390px`);
+      await checkGridMobile(mobile.page, `${theme} 390`);
+      await drawerMobile(mobile.page, theme);
+      await mobile.context.close();
 
-    const touchscreen = await openPage(browser, theme, { width: 390, height: 844 }, { hasTouch: true });
-    await touchPass(touchscreen.page, touchscreen.context, theme);
-    await touchscreen.context.close();
+      const touchscreen = await openPage(browser, theme, { width: 390, height: 844 }, { hasTouch: true });
+      await touchPass(touchscreen.page, touchscreen.context, theme);
+      await touchscreen.context.close();
 
-    const narrow = await openPage(browser, theme, { width: 320, height: 640 });
-    await narrow.page.screenshot({ path: path.join(outDir, `mobile-320-${theme}.png`), fullPage: true });
-    await checkReflow(narrow.page, `${theme} 320px`);
-    await narrow.context.close();
+      const narrow = await openPage(browser, theme, { width: 320, height: 640 });
+      await narrow.page.screenshot({ path: path.join(outDir, `mobile-320-${theme}.png`), fullPage: true });
+      await checkReflow(narrow.page, `${theme} 320px`);
+      await narrow.context.close();
 
-    await reducedMotionPass(browser, theme);
-    await introPass(browser, theme);
-    await drawerWheelPass(browser, theme);
-    await focusPass(browser, theme, { width: 1440, height: 900 });
-    await focusPass(browser, theme, { width: 390, height: 844 });
-    await anchorPass(browser, theme);
-    await shrinkPass(browser, theme);
+      await reducedMotionPass(browser, theme);
+      await introPass(browser, theme);
+      await drawerWheelPass(browser, theme);
+      await focusPass(browser, theme, { width: 1440, height: 900 });
+      await focusPass(browser, theme, { width: 390, height: 844 });
+      await anchorPass(browser, theme);
+      await shrinkPass(browser, theme);
+
+    }
+
+    await responsivePass(browser, theme);
+    await effectsPass(browser, theme);
+    await keyboardPass(browser, theme);
   }
+  console.log('contrast table against src/index.css');
+  if (checkContrast()) fail('contrast: a pair is under its required ratio');
 } finally {
   await browser.close();
 }

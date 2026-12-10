@@ -92,18 +92,23 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
           <span className="sr-only">Interest this month: {reading}</span>
         </div>
 
-        <div ref={sealedRow} className="mt-[18px] flex min-h-16 items-center justify-between gap-2.5">
+        <div ref={sealedRow} className="mt-[18px] grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-3">
           {vault.sealed ? (
             <>
-              <WaxSeal stamp={stamp} />
-              <HoldToBreak label="Hold to break seal" name={vault.name} onComplete={unseal} />
+              {/* The seal sits above the hold button, which gets the full row: at 174 px a shared row wrapped its label. */}
+              <div className="col-start-1 row-start-1 justify-self-start">
+                <WaxSeal stamp={stamp} />
+              </div>
+              <div className="col-span-2 row-start-2 flex">
+                <HoldToBreak label="Hold to break seal" name={vault.name} onComplete={unseal} />
+              </div>
             </>
           ) : (
             <button
               ref={sealButton}
               type="button"
               onClick={seal}
-              className={`h-12 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${FOCUS}`}
+              className={`col-start-1 row-start-1 h-12 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${FOCUS}`}
             >
               Seal vault<span className="sr-only">: {vault.name}</span>
             </button>
@@ -114,7 +119,7 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
             aria-controls={drawerId}
             aria-label={`Show what's inside ${vault.name}`}
             onClick={toggle}
-            className={`grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
+            className={`col-start-2 row-start-1 grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
           >
             <motion.span animate={{ rotate: open ? 180 : 0 }} transition={springs.soft} className="grid">
               <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />

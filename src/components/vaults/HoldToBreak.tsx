@@ -94,14 +94,14 @@ export function HoldToBreak({ label, name, durationMs = 2000, onComplete }: Hold
           ref={breakButton}
           type="button"
           onClick={onComplete}
-          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 text-xs leading-tight font-semibold text-on-accent ${FOCUS}`}
+          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 text-xs leading-tight font-semibold whitespace-nowrap text-on-accent ${FOCUS}`}
         >
           Break seal
         </button>
         <button
           type="button"
           onClick={closeConfirm}
-          className={`min-h-12 min-w-0 flex-1 rounded-full border border-control px-2 text-xs leading-tight text-ink hover:bg-fg/5 ${FOCUS}`}
+          className={`min-h-12 min-w-0 flex-1 rounded-full border border-control px-2 text-xs leading-tight whitespace-nowrap text-ink hover:bg-fg/5 ${FOCUS}`}
         >
           Keep sealed
         </button>
@@ -156,7 +156,7 @@ export function HoldToBreak({ label, name, durationMs = 2000, onComplete }: Hold
           style={{ pathLength: ring }}
         />
       </svg>
-      <span>
+      <span className="whitespace-nowrap">
         {label}
         <span className="sr-only"> on {name}</span>
       </span>

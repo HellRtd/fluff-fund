@@ -4,11 +4,14 @@ import { formatDays, formatShortDate } from '../../lib/dates';
 import { computeModel, daysFaster } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import type { LedgerItem } from '../../lib/types';
-import { springs } from '../../motion/springs';
+import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
 
 type Filter = 'all' | LedgerItem['kind'];
+
+/** Rows entering or leaving together fade 0.06 s apart. */
+const fade = (index: number) => ({ duration: 0.4, ease: EASE_OUT_EXPO, delay: index * 0.06 });
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
@@ -95,7 +98,7 @@ export function LeakAnalyzer() {
 
       <ul className="m-0 mt-4 list-none p-0">
         <AnimatePresence initial={false}>
-          {rows.map((item) => {
+          {rows.map((item, index) => {
             const on = data.redirectedIds.includes(item.id);
             const gain = primary ? daysFaster(data, item.id, now) : null;
             const amount = formatMoney(item.amountCents, { decimals: 2 });
@@ -104,18 +107,18 @@ export function LeakAnalyzer() {
                 key={item.id}
                 layout
                 initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={springs.soft}
+                animate={{ opacity: 1, transition: fade(index) }}
+                exit={{ opacity: 0, transition: fade(index) }}
+                transition={{ layout: springs.soft }}
                 className="grid min-h-[60px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 border-b border-fg/6 py-2.5 md:grid-cols-[64px_minmax(0,1fr)_120px_176px] md:py-0"
               >
                 <span className="col-start-1 row-start-2 font-mono text-xs text-muted tnum md:row-start-1">
                   {formatShortDate(new Date(item.date))}
                 </span>
                 <div className={`col-start-1 row-start-1 min-w-0 md:col-start-2 ${on ? 'opacity-45' : ''}`}>
-                  <div className={`truncate text-sm font-medium ${on ? 'line-through' : ''}`}>{item.merchant}</div>
-                  <div className="mt-[3px] flex items-center gap-2 text-xs text-muted">
-                    <span className="truncate">{item.note}</span>
+                  <div className={`text-sm font-medium break-words ${on ? 'line-through' : ''}`}>{item.merchant}</div>
+                  <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                    <span className="min-w-0 break-words">{item.note}</span>
                     <span className="flex-none rounded-full border border-fg/10 px-[7px] py-px text-[11px]">
                       {item.kind === 'recurring' ? 'Monthly' : 'One-off'}
                     </span>

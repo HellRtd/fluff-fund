@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { LeakAnalyzer } from './components/cashflow/LeakAnalyzer';
 import { SurplusSplit } from './components/cashflow/SurplusSplit';
 import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
+import { NoiseOverlay } from './components/effects/NoiseOverlay';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
@@ -47,6 +48,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <SmoothScrollProvider>
         {intro && <Intro onDone={() => setIntro(false)} />}
+        <NoiseOverlay />
         <SkipLink />
         <Announcer />
         <Toasts />
