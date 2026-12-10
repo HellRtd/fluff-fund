@@ -104,3 +104,21 @@ body {
 @utility tnum {
   font-variant-numeric: tabular-nums;
 }
+
+@keyframes shimmer-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ring-pulse {
+  from {
+    box-shadow: 0 0 0 0 var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}

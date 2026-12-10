@@ -1,0 +1,63 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { springs } from '../../motion/springs';
+import { useApp } from '../../state/store';
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
+
+/** Newest toast only. Toasts with Undo wait for the person; others close after 6 s unless hovered or focused. Announcing is the store's job. */
+export function Toasts() {
+  const toast = useApp((s) => s.toasts.at(-1));
+  const dismiss = useApp((s) => s.dismissToast);
+  const undo = useApp((s) => s.undoToast);
+  const [held, setHeld] = useState(false);
+  const id = toast?.id;
+  const sticky = Boolean(toast?.undo);
+
+  useEffect(() => {
+    if (!id || sticky || held) return;
+    const t = setTimeout(() => dismiss(id), 6000);
+    return () => clearTimeout(t);
+  }, [id, sticky, held, dismiss]);
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 lg:bottom-6">
+      <AnimatePresence mode="wait">
+        {toast && (
+          <motion.div
+            key={toast.id}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={springs.snappy}
+            onMouseEnter={() => setHeld(true)}
+            onMouseLeave={() => setHeld(false)}
+            onFocus={() => setHeld(true)}
+            onBlur={() => setHeld(false)}
+            className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-fg/8 bg-surface/90 py-1 pr-1 pl-5 text-sm shadow-xl backdrop-blur-md"
+          >
+            <span className="py-2 pr-2">{toast.text}</span>
+            {toast.undo && (
+              <button
+                type="button"
+                onClick={() => undo(toast.id)}
+                className={`h-11 rounded-full px-4 font-medium text-accent hover:bg-fg/6 ${FOCUS}`}
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => dismiss(toast.id)}
+              className={`grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-fg/6 hover:text-ink ${FOCUS}`}
+            >
+              <X size={18} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

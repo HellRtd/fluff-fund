@@ -3,9 +3,11 @@ import { useEffect } from 'react';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
+import { GoalGrid } from './components/goals/GoalGrid';
 import { Announcer } from './components/ui/Announcer';
 import { SectionHeader } from './components/ui/SectionHeader';
 import { SkipLink } from './components/ui/SkipLink';
+import { Toasts } from './components/ui/Toasts';
 import { useOpening } from './motion/opening';
 import { SmoothScrollProvider } from './motion/SmoothScroll';
 
@@ -38,6 +40,7 @@ export default function App() {
       <SmoothScrollProvider>
         <SkipLink />
         <Announcer />
+        <Toasts />
         <div className="mx-auto max-w-[1360px] px-5 pt-5 md:px-10">
           <Header />
           <main id="main" tabIndex={-1} className="outline-none">
@@ -46,7 +49,7 @@ export default function App() {
             {SECTIONS.map((s) => (
               <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
                 <SectionHeader id={s.id} title={s.title} intro={s.intro} />
-                <div className="grid grid-cols-12 gap-6" />
+                {s.id === 'targets' ? <GoalGrid /> : <div className="grid grid-cols-12 gap-6" />}
               </section>
             ))}
           </main>
