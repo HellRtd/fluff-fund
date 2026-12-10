@@ -26,6 +26,8 @@ const RESISTANCE = 0.3;
 const FLASH_MS = 180;
 /** A tick flashes at most three times a second. */
 const FLASH_GAP_MS = 340;
+/** A touch on the track moves under this many px to count as a tap. */
+const SLOP_PX = 8;
 const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 55%, transparent) 0 2px, transparent 2px 6px)';
 
 const snap = (cents: Cents) => Math.round(cents / STEP) * STEP;
@@ -51,6 +53,7 @@ function Tick({ left, flash }: { left: number; flash: number }) {
 
 /**
  * Custom slider: tap anywhere on the track to set a value (no drag needed), drag to scrub, or use the keys.
+ * A touch on the track becomes a tap (under 8 px of travel), a drag (mostly sideways) or a scroll of the sheet (mostly vertical).
  * Values snap to Rs 1,000 and never pass `limitCents`; a drag past it stretches the thumb up to 14 px, then springs back.
  */
 export function AllocationSlider({ label, valueCents, maxCents, limitCents, onChange, id, describedBy, invalid }: AllocationSliderProps) {
@@ -60,6 +63,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
   const over = useMotionValue(0);
   const reduce = useReducedMotion();
   const dragging = useRef(false);
+  const pending = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const limit = Math.max(0, Math.floor(Math.min(limitCents, maxCents) / STEP) * STEP);
   const value = Math.min(limit, Math.max(0, valueCents));
@@ -103,20 +107,69 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     over.set(clientX > limitX ? Math.min(OVERSHOOT_PX, (clientX - limitX) * RESISTANCE) : 0);
   };
 
-  const release = () => {
-    if (!dragging.current) return;
-    dragging.current = false;
+  const settle = () => {
     if (reduce) over.set(0);
     else animate(over, 0, springs.bouncy);
   };
 
+  const release = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    settle();
+  };
+
+  const beginDrag = (el: HTMLDivElement, pointerId: number, clientX: number) => {
+    thumb.current?.focus({ preventScroll: true });
+    el.setPointerCapture(pointerId);
+    dragging.current = true;
+    fromPointer(clientX);
+  };
+
+  // preventDefault stops compatibility mouse events (and their focus change); scrolling follows touch-action alone.
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    thumb.current?.focus({ preventScroll: true });
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragging.current = true;
-    fromPointer(e.clientX);
+    // A touch on the track may start a scroll of the sheet, so it commits nothing yet. The thumb (touch-none) drags at once.
+    if (e.pointerType === 'touch' && e.target !== thumb.current) {
+      pending.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
+    beginDrag(e.currentTarget, e.pointerId, e.clientX);
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pending.current;
+    if (p && p.id === e.pointerId) {
+      const dx = Math.abs(e.clientX - p.x);
+      const dy = Math.abs(e.clientY - p.y);
+      if (dx > SLOP_PX && dx > dy) {
+        pending.current = null;
+        beginDrag(e.currentTarget, e.pointerId, e.clientX);
+      } else if (dy > SLOP_PX) {
+        pending.current = null; // a scroll: the sheet keeps it
+      }
+      return;
+    }
+    if (dragging.current) fromPointer(e.clientX);
+  };
+
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pending.current;
+    if (p && p.id === e.pointerId) {
+      pending.current = null;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) <= SLOP_PX) {
+        thumb.current?.focus({ preventScroll: true });
+        fromPointer(p.x);
+        settle();
+      }
+      return;
+    }
+    release();
+  };
+
+  const onPointerCancel = () => {
+    pending.current = null;
+    release();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -150,10 +203,11 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
       <div
         data-track
         onPointerDown={onPointerDown}
-        onPointerMove={(e) => dragging.current && fromPointer(e.clientX)}
-        onPointerUp={release}
-        onPointerCancel={release}
-        onLostPointerCapture={release}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        // A child's implicit touch capture moves to the track when a drag starts; only the track's own loss ends the drag.
+        onLostPointerCapture={(e) => e.target === e.currentTarget && release()}
         className="relative h-11 cursor-pointer touch-pan-y px-3 select-none"
       >
         <div ref={rail} data-rail className="absolute inset-x-3 top-1/2 h-2 -translate-y-1/2 rounded-full bg-fg/10">
@@ -186,7 +240,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
               aria-valuenow={value}
               aria-valuetext={valueText}
               onKeyDown={onKeyDown}
-              className="pointer-events-auto size-6 rounded-full bg-surface shadow-md ring-2 ring-accent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+              className="pointer-events-auto size-6 touch-none rounded-full bg-surface shadow-md ring-2 ring-accent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
             />
           </motion.div>
         </div>

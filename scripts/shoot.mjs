@@ -2,7 +2,8 @@
 // Screenshots both themes, runs axe (WCAG 2.2 AA tags), checks reflow at 320 and 390 px,
 // checks that the first Tab focuses the skip link, checks the goal grid layout (1440 and 390 px),
 // runs a quick-fund and Undo round trip against the header's Safe to spend, drives the allocator drawer
-// (focus trap, Esc, new goal, End key, wheel isolation, tap-to-set, Undo changes; bottom sheet over the nav pill at 390 px),
+// (focus trap, Esc, new goal, End key, wheel isolation, tap-to-set, Undo changes; bottom sheet over the nav pill at 390 px;
+// touch swipes that scroll the sheet without moving a slider),
 // and exits 1 on any error or violation.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -38,8 +39,8 @@ const fail = (msg) => {
   console.log(`  FAIL ${msg}`);
 };
 
-async function openPage(browser, theme, viewport) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+async function openPage(browser, theme, viewport, options = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...options });
   await context.addInitScript((t) => {
     try {
       localStorage.setItem('fluff-fund/theme', t);
@@ -307,6 +308,83 @@ async function drawerMobile(page, theme) {
   if (after !== 'nav') fail(`after close: ${after} covers the nav pill`);
 }
 
+/** Touch at 390 px: a vertical swipe over a track scrolls the sheet and keeps the value; a tap or a sideways drag sets it. */
+async function touchPass(page, context, theme) {
+  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.waitForTimeout(900);
+  await page.getByRole('tab', { name: 'Allocate surplus' }).click();
+  await page.waitForTimeout(600);
+  const dialog = page.getByRole('dialog');
+  const scroller = dialog.locator('[data-lenis-prevent]');
+  const tokyo = dialog.getByRole('slider', { name: 'Tokyo Sabbatical Fund' });
+  const track = tokyo.locator('xpath=ancestor::*[@data-track]');
+  const value = () => tokyo.getAttribute('aria-valuenow');
+  const top = () => scroller.evaluate((el) => Math.round(el.scrollTop));
+  const at = async (fraction) => {
+    await track.scrollIntoViewIfNeeded();
+    const r = await track.locator('[data-rail]').boundingBox();
+    return { x: r.x + r.width * fraction, y: r.y + r.height / 2 };
+  };
+  const cdp = await context.newCDPSession(page);
+  const touch = async (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y) }] });
+
+  // Real touch swipe up from 60% along the track, clear of the thumb (touch-none, a drag handle).
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  let p = await at(0.6);
+  const v0 = await value();
+  const t0 = await top();
+  await touch('touchStart', p.x, p.y);
+  for (let i = 1; i <= 12; i++) {
+    await touch('touchMove', p.x + i * 0.5, p.y - i * 12);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await page.waitForTimeout(600);
+  const v1 = await value();
+  const t1 = await top();
+  console.log(`  touch ${theme} swipe: Tokyo ${v0} -> ${v1}, sheet scrollTop ${t0} -> ${t1}`);
+  if (v1 !== v0) fail(`touch swipe changed Tokyo from ${v0} to ${v1}`);
+  if (t1 === t0) fail('touch swipe did not scroll the sheet');
+
+  // Synthetic touch pointers that never get a pointercancel: vertical travel still commits nothing.
+  p = await at(0.6);
+  await track.evaluate((el, { x, y }) => {
+    const fire = (type, dy) =>
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 41, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y - dy }));
+    fire('pointerdown', 0);
+    for (const dy of [6, 14, 30, 60]) fire('pointermove', dy);
+    fire('pointerup', 60);
+  }, p);
+  await page.waitForTimeout(300);
+  const v2 = await value();
+  console.log(`  touch ${theme} pointer swipe without cancel: Tokyo ${v1} -> ${v2}`);
+  if (v2 !== v1) fail(`pointer swipe changed Tokyo from ${v1} to ${v2}`);
+
+  // Tap at 25% sets the value.
+  p = await at(0.25);
+  await page.touchscreen.tap(p.x, p.y);
+  await page.waitForTimeout(400);
+  const v3 = await value();
+  console.log(`  touch ${theme} tap at 25%: Tokyo ${v2} -> ${v3}`);
+  if (v3 === v2) fail('touch tap at 25% did not set Tokyo');
+
+  // A sideways drag from 10% to 30% scrubs.
+  p = await at(0.1);
+  const end = await at(0.3);
+  await touch('touchStart', p.x, p.y);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', p.x + ((end.x - p.x) * i) / 10, p.y + (i % 2));
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  const v4 = await value();
+  console.log(`  touch ${theme} sideways drag 10% to 30%: Tokyo ${v3} -> ${v4}`);
+  if (v4 === v3) fail('touch drag did not change Tokyo');
+  await cdp.detach();
+}
+
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
@@ -333,6 +411,10 @@ try {
     await checkGridMobile(mobile.page, `${theme} 390`);
     await drawerMobile(mobile.page, theme);
     await mobile.context.close();
+
+    const touchscreen = await openPage(browser, theme, { width: 390, height: 844 }, { hasTouch: true });
+    await touchPass(touchscreen.page, touchscreen.context, theme);
+    await touchscreen.context.close();
 
     const narrow = await openPage(browser, theme, { width: 320, height: 640 });
     await narrow.page.screenshot({ path: path.join(outDir, `mobile-320-${theme}.png`), fullPage: true });
