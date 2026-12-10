@@ -13,7 +13,7 @@ import {
   trimAllocations,
 } from '../lib/finance';
 import { formatMoney, type Cents } from '../lib/money';
-import { clampDiscretionary } from '../lib/router';
+import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
 import { createSeedState } from '../lib/seed';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
@@ -94,12 +94,14 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       toasts: [...s.toasts, { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
       ui: { ...s.ui, announcement: text, announcementId: s.ui.announcementId + 1 },
     });
-    const commit = (data: AppState) => set({ data: applyFundedRules(data) });
+    // Every write keeps the buffer within its limit: a change that lowers the limit (an un-redirect) lowers the buffer.
+    const settle = (data: AppState) => withBudgetInLimit(applyFundedRules(data));
+    const commit = (data: AppState) => set({ data: settle(data) });
     const commitWithToast = (data: AppState, text: string, undo: AppState) =>
-      set((s) => ({ data: applyFundedRules(data), ...toastPatch(s, text, undo) }));
+      set((s) => ({ data: settle(data), ...toastPatch(s, text, undo) }));
 
     return {
-      data: applyFundedRules(initial),
+      data: settle(initial),
       ui: initialUi(),
       toasts: [],
 
@@ -178,7 +180,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         };
         const created = next.goals.find((g) => g.id === id)!;
         if (input.makePrimary && created.savedCents < created.targetCents) next = { ...next, primaryGoalId: id };
-        set((s) => ({ data: applyFundedRules(next), ui: { ...s.ui, highlightGoalId: id } }));
+        set((s) => ({ data: settle(next), ui: { ...s.ui, highlightGoalId: id } }));
         return id;
       },
 
@@ -227,9 +229,10 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         const redirectedIds = d.redirectedIds.filter((x) => x !== itemId);
         const surplus = surplusCents(d, redirectedIds);
         const allocated = d.goals.reduce((sum, g) => sum + g.allocationCents, 0);
-        if (surplus < allocated) {
+        // With nothing allocated there is nothing to trim; settle() lowers the buffer instead.
+        if (allocated > 0 && surplus < allocated) {
           set((s) => ({
-            data: applyFundedRules({ ...d, redirectedIds, goals: trimAllocations(d.goals, surplus) }),
+            data: settle({ ...d, redirectedIds, goals: trimAllocations(d.goals, surplus) }),
             ...toastPatch(s, 'Allocations trimmed to fit your surplus'),
           }));
         } else {

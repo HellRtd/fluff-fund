@@ -71,4 +71,19 @@ describe('app store', () => {
     for (let i = 0; i < 5; i++) st.getState().pushToast(`t${i}`);
     expect(st.getState().toasts.map((t) => t.text)).toEqual(['t2', 't3', 't4']);
   });
+  test('setDiscretionaryBudget clamps to Rs 0 and the promised allocations', () => {
+    expect(st.getState().setDiscretionaryBudget(10450000)).toBe(10500000);
+    expect(st.getState().setDiscretionaryBudget(99000000)).toBe(12582100);
+    expect(st.getState().data.profile.discretionaryBudgetCents).toBe(12582100);
+    expect(st.getState().setDiscretionaryBudget(-5)).toBe(0);
+  });
+  test('un-redirecting with the budget at its max keeps the buffer within its limit', () => {
+    for (const g of st.getState().data.goals) st.getState().setAllocation(g.id, 0);
+    st.getState().toggleRedirect('gym');
+    expect(st.getState().setDiscretionaryBudget(99000000)).toBe(35232100);
+    st.getState().toggleRedirect('gym');
+    const d = st.getState().data;
+    expect(d.profile.discretionaryBudgetCents).toBe(33382100);
+    expect(computeModel(d, now).leftoverCents).toBeGreaterThanOrEqual(0);
+  });
 });

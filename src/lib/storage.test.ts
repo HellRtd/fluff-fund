@@ -60,4 +60,14 @@ describe('storage', () => {
     expect(bad({ profile: { ...s.profile, netIncomeCents: null } })).toBeNull();
     expect(migrateState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
+  test('rejects negative cents and a corrupt rules array', () => {
+    const bad = (patch: object) => migrateState(JSON.parse(JSON.stringify({ ...s, ...patch })));
+    expect(bad({ profile: { ...s.profile, discretionaryBudgetCents: -5000000 } })).toBeNull();
+    expect(bad({ goals: [{ ...s.goals[0], savedCents: -1 }] })).toBeNull();
+    expect(bad({ rules: { 0: s.rules[0] } })).toBeNull();
+  });
+  test('a stored budget above its limit loads clamped to it', () => {
+    const m = migrateState(JSON.parse(JSON.stringify({ ...s, profile: { ...s.profile, discretionaryBudgetCents: 50000000 } })))!;
+    expect(m.profile.discretionaryBudgetCents).toBe(12582100);
+  });
 });

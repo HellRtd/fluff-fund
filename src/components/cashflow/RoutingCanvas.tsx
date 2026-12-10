@@ -152,6 +152,8 @@ export function RoutingCanvas() {
     if (el) nodes.current.set(id, el);
     else nodes.current.delete(id);
   };
+  // Observed nodes follow the goal ids, so a goal swapped at the same count is observed too.
+  const goalKey = goals.map((g) => g.goal.id).join('|');
   // Every render can move a node (a longer figure, a new goal): measure after each, and on any resize.
   useLayoutEffect(measure);
   useLayoutEffect(() => {
@@ -159,7 +161,7 @@ export function RoutingCanvas() {
     if (stage.current) ro.observe(stage.current);
     for (const el of nodes.current.values()) ro.observe(el);
     return () => ro.disconnect();
-  }, [measure, goals.length]);
+  }, [measure, goalKey]);
 
   // Where each edge leaves and lands. Side by side on the x axis: stacked like a Sankey band, centred on the node.
   const paths = (() => {

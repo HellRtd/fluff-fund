@@ -168,7 +168,7 @@ export function clampAllocation(state: AppState, goalId: string, requestedCents:
 
 export function trimAllocations(goals: readonly Goal[], surplus: Cents): Goal[] {
   const total = goals.reduce((sum, g) => sum + g.allocationCents, 0);
-  if (total <= surplus) return goals.map((g) => ({ ...g }));
+  if (total === 0 || total <= surplus) return goals.map((g) => ({ ...g }));
   const factor = Math.max(0, surplus) / total;
   return goals.map((g) => ({ ...g, allocationCents: floorToStep(g.allocationCents * factor) }));
 }

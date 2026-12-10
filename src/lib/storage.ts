@@ -1,3 +1,4 @@
+import { withBudgetInLimit } from './router';
 import { createSeedState, seedRules } from './seed';
 import type { AppState } from './types';
 
@@ -7,7 +8,8 @@ type Rec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
-const isCents = (v: unknown): v is number => Number.isSafeInteger(v);
+/** Every stored amount is a whole, non-negative number of cents. */
+const isCents = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isStrOrNull = (v: unknown) => v === null || isStr(v);
@@ -78,9 +80,12 @@ const isV2 = (v: unknown): v is AppState =>
     rules: (x) => isList(x, (r) => shape(r, RULE)),
   });
 
-/** A valid v2 state as is, a valid v1 state upgraded to v2, anything else null. */
+/**
+ * A valid v2 state, or a valid v1 state upgraded to v2, with its budget kept within `maxDiscretionaryCents`.
+ * Anything else is null.
+ */
 export function migrateState(raw: unknown): AppState | null {
-  if (isV2(raw)) return raw;
+  if (isV2(raw)) return withBudgetInLimit(raw);
   if (!isV1(raw)) return null;
   const profile = raw.profile as Rec;
   const upgraded: unknown = {
@@ -90,7 +95,7 @@ export function migrateState(raw: unknown): AppState | null {
     autoSweep: false,
     rules: seedRules(),
   };
-  return isV2(upgraded) ? upgraded : null;
+  return isV2(upgraded) ? withBudgetInLimit(upgraded) : null;
 }
 
 /** Saved state when valid (v1 is migrated), else a fresh seed. Never throws. */

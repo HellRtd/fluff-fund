@@ -33,6 +33,13 @@ export function maxDiscretionaryCents(state: AppState): Cents {
   return Math.max(0, state.profile.netIncomeCents - essentialsCents(state) - promised);
 }
 
+/** The state with its budget lowered to `maxDiscretionaryCents` when it sits above it; the same object otherwise. */
+export function withBudgetInLimit(state: AppState): AppState {
+  const max = maxDiscretionaryCents(state);
+  const budget = state.profile.discretionaryBudgetCents;
+  return budget <= max ? state : { ...state, profile: { ...state.profile, discretionaryBudgetCents: max } };
+}
+
 /** Rounds to the Rs 1,000 step, then clamps to 0 and the maximum (which may sit between steps). */
 export function clampDiscretionary(state: AppState, requestedCents: Cents): Cents {
   const rounded = Math.round(requestedCents / ALLOCATION_STEP_CENTS) * ALLOCATION_STEP_CENTS;
