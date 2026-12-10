@@ -959,3 +959,257 @@ expect(markerBeat(1.2, 1, 1.8)).toBeCloseTo(2.8, 6); // clamped to the end
 - [ ] **Step 7: Verify.** Run `npm test`, `npm run build` and `node scripts/shoot.mjs /tmp/ff-shots`. Expected: exit 0, no console errors, no overflow at 320, 390, 768 or 1440 px, and zero axe violations in either theme.
 
 - [ ] **Step 8: Commit and push.** Message: `style: apply fractal noise texture, spotlight hover borders, and staggered animations`
+
+---
+
+## Upgrades (Tasks 10 to 12)
+
+Spec: `docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md` (section 11). Owner request: `docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-request.md`. Global Constraints above bind every task. All tests use `const now = new Date(2026, 11, 10, 12); const s = createSeedState(now)` unless a test says otherwise.
+
+### Task 10: Data model v2 and the routing canvas
+
+**Files:**
+- Modify: `src/lib/types.ts`, `src/lib/seed.ts`, `src/lib/finance.ts` (surplus uses `discretionaryBudgetCents`), `src/lib/storage.ts`, `src/state/store.ts`, `src/App.tsx`, `scripts/shoot.mjs`
+- Create: `src/lib/router.ts`, `src/lib/router.test.ts`, `src/components/cashflow/RoutingCanvas.tsx`, `src/components/cashflow/SplitPill.tsx`
+- Test: `src/lib/storage.test.ts`, `src/lib/router.test.ts`
+
+**Interfaces:**
+- Consumes: `surplusCents`, `computeModel`, `ALLOCATION_STEP_CENTS`, `useModel`, `announce`, `ui.livePaused`, `Card`, `formatMoney`.
+- Produces:
+  - Types: `AppState.version: 2`, `Profile.discretionaryBudgetCents: Cents`, `AppState.autoSweep: boolean`, `AppState.rules: SavingsRule[]`, `SavingsRule` exactly as spec §11.1.
+  - `SEED_RULES: SavingsRule[]` (seed.ts)
+  - `migrateState(raw: unknown): AppState | null` (storage.ts; v1 → v2, v2 validated, else null)
+  - `routeSplits(state: AppState): { incomeCents: Cents; essentialsCents: Cents; discretionaryCents: Cents; goalPoolCents: Cents }`
+  - `maxDiscretionaryCents(state: AppState): Cents`
+  - `clampDiscretionary(state: AppState, requestedCents: Cents): Cents`
+  - `formatPercent(part: Cents, whole: Cents): string` (one decimal, "11.2%")
+  - `pulseCount(share: number): number` (`1 + Math.round(clamp(share, 0, 1) × 4)`)
+  - `bezierPath(x1: number, y1: number, x2: number, y2: number, axis: 'x' | 'y'): string`
+  - Store: `setDiscretionaryBudget(cents: Cents): Cents` (returns the applied value)
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+// router.test.ts
+test('seed splits', () => {
+  expect(routeSplits(s)).toEqual({ incomeCents: 85000000, essentialsCents: 51617900, discretionaryCents: 9500000, goalPoolCents: 23882100 });
+  expect([formatPercent(51617900, 85000000), formatPercent(9500000, 85000000), formatPercent(23882100, 85000000)]).toEqual(['60.7%', '11.2%', '28.1%']);
+  expect(maxDiscretionaryCents(s)).toBe(12582100);
+});
+test('clampDiscretionary rounds to Rs 1,000 and stops at the promised allocations', () => {
+  expect(clampDiscretionary(s, 10450000)).toBe(10500000);
+  expect(clampDiscretionary(s, 99000000)).toBe(12582100);
+  expect(clampDiscretionary(s, -5)).toBe(0);
+});
+test('a bigger buffer shrinks the leftover and slows the primary', () => {
+  const t = { ...s, profile: { ...s.profile, discretionaryBudgetCents: 10500000 } };
+  const m = computeModel(t, now);
+  expect(m.leftoverCents).toBe(2082100);
+  expect(m.goals.find(g => g.goal.id === 'leica')!.etaDays).toBeCloseTo(82.572, 2);
+});
+test('redirecting a recurring item moves it from essentials to the pool', () => {
+  const r = routeSplits({ ...s, redirectedIds: ['gym'] });
+  expect(r.essentialsCents).toBe(49767900); expect(r.goalPoolCents).toBe(25732100);
+});
+test('pulseCount', () => { expect([pulseCount(0), pulseCount(0.3), pulseCount(1), pulseCount(4)]).toEqual([1, 2, 5, 5]); });
+test('bezierPath', () => {
+  expect(bezierPath(0, 0, 100, 40, 'x')).toBe('M 0 0 C 50 0, 50 40, 100 40');
+  expect(bezierPath(0, 0, 40, 100, 'y')).toBe('M 0 0 C 0 50, 40 50, 40 100');
+});
+
+// storage.test.ts (additions)
+test('migrates v1 to v2', () => {
+  const { discretionaryBudgetCents, ...profile } = s.profile;
+  const v1 = { ...s, version: 1, profile } as Record<string, unknown>;
+  delete v1.autoSweep; delete v1.rules;
+  const m = migrateState(JSON.parse(JSON.stringify(v1)))!;
+  expect(m.version).toBe(2); expect(m.profile.discretionaryBudgetCents).toBe(9500000);
+  expect(m.autoSweep).toBe(false); expect(m.rules.map(r => r.id)).toEqual(['skip-dining', 'roundup-impulse']);
+});
+test('rejects malformed v2 fields', () => {
+  const bad = (patch: object) => migrateState(JSON.parse(JSON.stringify({ ...s, ...patch })));
+  expect(bad({ primaryGoalId: 7 })).toBeNull();
+  expect(bad({ redirectedIds: [1] })).toBeNull();
+  expect(bad({ goals: [{ ...s.goals[0], savedCents: 'x' }] })).toBeNull();
+  expect(bad({ rules: [{ ...s.rules[0], kind: 'boost' }] })).toBeNull();
+  expect(bad({ profile: { ...s.profile, netIncomeCents: null } })).toBeNull();
+  expect(migrateState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+});
+```
+
+- [ ] **Step 2: Run `npm test -- router storage`.** Expected: FAIL (missing exports).
+
+- [ ] **Step 3: Implement the data model.** Types, `SEED_RULES` (spec §11.1, exact values), seed `version: 2`, `discretionaryBudgetCents: 9500000`, `autoSweep: false`, `rules: SEED_RULES`. `surplusCents` subtracts `discretionaryBudgetCents`. `loadState` calls `migrateState` and falls back to the seed on null. `resetDemo` returns the v2 seed. Existing tests keep their expected values.
+
+- [ ] **Step 4: Implement `router.ts` and `setDiscretionaryBudget`** (clamps through `clampDiscretionary`, returns the applied cents).
+
+- [ ] **Step 5: Run `npm test`.** Expected: PASS, including every earlier test unchanged.
+
+- [ ] **Step 6: Build `RoutingCanvas` and `SplitPill`** per spec §11.2: node columns (stacked below md), the measured `aria-hidden` SVG overlay with `bezierPath`, stroke widths, CSS pulse overlays (`@keyframes route-pulse` in `index.css`, paused by a `data-paused` attribute from `ui.livePaused`, absent under reduced motion), the locked essentials pill, the two linked `role="slider"` pills with ± buttons, live ETA with the primary's delta chip, and the release announcement. Mount it first in the `#cashflow` grid inside `<div data-rise className="col-span-12">`.
+
+- [ ] **Step 7: Extend `shoot.mjs`** (fresh context per group, intro flag set):
+  - The canvas shows "60.7%", "11.2%", "28.1%" and one goal node per unfunded goal (5).
+  - Focus the discretionary pill, press ArrowRight 10 times: its `aria-valuenow` reads 10500000, the goal pool pill reads 28.1% → 26.9%, and the Leica node's ETA text changes from 19 Feb 2027 to 3 Mar 2027.
+  - Press End: `aria-valuenow` 12582100. The Unassigned/leftover in the drawer reads Rs 0.
+  - Reload: the value persists.
+  - `ui.livePaused` on: every pulse path reports `animation-play-state: paused`. Reduced-motion context: zero pulse paths.
+  - No overflow at 320, 375, 768 and 1440 px; axe zero violations in both themes.
+
+- [ ] **Step 8: Verify.** `npm test`, `npm run build`, `node scripts/shoot.mjs <shots dir>`: exit 0. Look at the canvas at 1440 and 375 in both themes.
+
+- [ ] **Step 9: Commit and push.** Message: `feat: add Sequence-inspired SVG cashflow router`
+
+---
+
+### Task 11: Unassigned cash pill, rebalance tradeoff, monthly pacing and rollover
+
+**Files:**
+- Create: `src/lib/tradeoff.ts`, `src/lib/tradeoff.test.ts`, `src/lib/pacing.ts`, `src/lib/pacing.test.ts`, `src/components/header/UnassignedPill.tsx`, `src/components/drawer/TradeoffGroup.tsx`, `src/components/overview/PacingCard.tsx`
+- Modify: `src/lib/types.ts` (`GoalModel.rolloverCents`), `src/lib/finance.ts` (rollover in the ETA), `src/state/store.ts`, `src/components/header/Header.tsx`, `src/components/hero/HeroCard.tsx`, `src/components/drawer/AllocationSlider.tsx` and `AllocateTab.tsx`, `src/components/goals/SegmentedProgress.tsx`, `src/App.tsx`, `scripts/shoot.mjs`
+
+**Interfaces:**
+- Consumes: Task 10's v2 state (`autoSweep`, `discretionaryBudgetCents`), `computeModel`, `clampAllocation`, `maxAllocationCents`, `announce`, `springs`.
+- Produces:
+  - `assignPreview(state: AppState, goalId: string, now: Date): { cents: Cents; gainDays: number; primaryDelayDays: number } | null`
+  - `tradeoffDonors(state: AppState, goalId: string): string[]` (candidate ids, lowest priority first)
+  - `planTradeoff(state: AppState, goalId: string, pullCents: Cents, now: Date, donorId?: string): { donorId: string; pullCents: Cents; gainDays: number; donorDelayDays: number; donorPaused: boolean } | null`
+  - `monthPacing(state: AppState, now: Date): { dayOfMonth: number; daysInMonth: number; budgetCents: Cents; spentCents: Cents; paceCents: Cents; projectedSpendCents: Cents; rolloverCents: Cents; overPaceCents: Cents; series: { day: number; cents: Cents }[] }`
+  - Store: `assignUnassigned(goalId: string): void`, `rebalance(goalId: string, donorId: string, pullCents: Cents): void`, `setAutoSweep(on: boolean): void`
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+// tradeoff.test.ts
+const atMax = { ...s, goals: s.goals.map(g => g.id === 'leica' ? { ...g, allocationCents: 7000000 } : g) };
+test('donors run lowest priority first', () => { expect(tradeoffDonors(atMax, 'leica')).toEqual(['op1', 'embody', 'reserve', 'tokyo']); });
+test('default donor keeps a rate', () => {
+  expect(planTradeoff(atMax, 'leica', 2500000, now)).toEqual({ donorId: 'reserve', pullCents: 2500000, gainDays: 19, donorDelayDays: 261, donorPaused: false });
+});
+test('a chosen small donor is capped and paused', () => {
+  const p = planTradeoff(atMax, 'leica', 2500000, now, 'op1')!;
+  expect(p.pullCents).toBe(1800000); expect(p.donorPaused).toBe(true);
+});
+test('no donor, no plan', () => {
+  const lone = { ...s, goals: s.goals.map(g => g.id === 'leica' ? g : { ...g, allocationCents: 0 }) };
+  expect(planTradeoff(lone, 'leica', 2500000, now)).toBeNull();
+});
+test('assignPreview', () => {
+  expect(assignPreview(s, 'tokyo', now)).toEqual({ cents: 3082100, gainDays: 158, primaryDelayDays: 55 });
+  expect(assignPreview(s, 'leica', now)).toEqual({ cents: 3082100, gainDays: 0, primaryDelayDays: 0 });
+});
+
+// pacing.test.ts
+test('seed on 10 Dec runs over pace', () => {
+  const p = monthPacing(s, now);
+  expect([p.dayOfMonth, p.daysInMonth, p.budgetCents, p.spentCents, p.paceCents]).toEqual([10, 31, 9500000, 6145000, 3064516]);
+  expect(p.overPaceCents).toBe(3080484); expect(p.rolloverCents).toBe(0);
+});
+test('under pace projects a rollover', () => {
+  const june = new Date(2026, 5, 15, 12);
+  const t = { ...createSeedState(june), ledger: [{ id: 'x', merchant: 'M', note: '', kind: 'impulse' as const, amountCents: 1000000, date: new Date(2026, 5, 3, 12).toISOString() }] };
+  const p = monthPacing(t, june);
+  expect(p.paceCents).toBe(4750000); expect(p.projectedSpendCents).toBe(5750000); expect(p.rolloverCents).toBe(3750000);
+});
+test('auto-sweep boosts only the primary', () => {
+  const quiet = { ...s, autoSweep: true, ledger: s.ledger.filter(i => !(i.kind === 'impulse' && ['daraz', 'pickme', 'odel'].includes(i.id))) };
+  const m = computeModel(quiet, now);
+  const leica = m.goals.find(g => g.goal.id === 'leica')!;
+  expect(leica.rolloverCents).toBe(3064516); expect(leica.etaDays).toBeCloseTo(57.742, 2);
+  expect(m.goals.filter(g => g.goal.id !== 'leica').every(g => g.rolloverCents === 0)).toBe(true);
+  expect(computeModel({ ...quiet, autoSweep: false }, now).goals.find(g => g.goal.id === 'leica')!.rolloverCents).toBe(0);
+});
+```
+
+- [ ] **Step 2: Run `npm test -- tradeoff pacing`.** Expected: FAIL.
+
+- [ ] **Step 3: Implement `tradeoff.ts`, `pacing.ts`, the rollover term in `computeModel`, and the three store actions.** Priority is the primary first, then `state.goals` order. Day deltas are `Math.round` of eta differences; `Infinity` deltas set `donorPaused`. `rebalance` and `assignUnassigned` skip the Rs 1,000 snap (spec §11.3).
+
+- [ ] **Step 4: Run `npm test`.** Expected: PASS.
+
+- [ ] **Step 5: Build `UnassignedPill`** (spec §11.3): header copy at md and up, hero copy below md, the accent ring and CSS pulse (`@keyframes unassigned-pulse`, paused by `ui.livePaused`, none under reduced motion), and the "Give it a job" dialog built from `assignPreview`.
+
+- [ ] **Step 6: Build `TradeoffGroup`** and wire it into the drawer's sliders: opens on an attempt past the limit or from the "Pull from another goal" link button, donor `<select>`, copy from `planTradeoff`, confirm and dismiss focus rules.
+
+- [ ] **Step 7: Build `PacingCard`** (spec §11.4) in a new Overview row under the hero, and the dashed rollover segment in `SegmentedProgress`.
+
+- [ ] **Step 8: Extend `shoot.mjs`** (fresh context per group):
+  - The header pill reads Rs 30,821 with the ring present; at 375 px the hero copy is visible and the header copy is `display: none`.
+  - Open the pill, press the Tokyo option: the pill reads Rs 0, focus returns to it, and the announcement names Tokyo.
+  - In the drawer, raise Leica to its limit, press ArrowRight: the tradeoff group appears with "Reserve" and "19 days sooner", and "Pull Rs 25,000" has focus. Press Enter: the Leica card's ETA reads 1 Feb 2027. Esc on a second opening returns focus to the slider.
+  - Pacing card on the seed: "Rs 30,805 over pace". With `page.clock.setFixedTime(new Date(2026, 11, 1, 12))` and a fresh seed: rollover above Rs 0, switch on, and the Leica progress bar shows a dashed segment at least 6 px wide.
+  - Livepaused and reduced motion stop the pill pulse. Axe zero in both themes, drawer closed and open with the tradeoff group showing. No overflow at 320, 375, 768 and 1440 px.
+
+- [ ] **Step 9: Verify.** `npm test`, `npm run build`, `shoot.mjs`: exit 0. Look at the header, the pacing card and the drawer tradeoff in both themes.
+
+- [ ] **Step 10: Commit and push.** Message: `feat: implement YNAB tradeoff rebalancer and Copilot rollover pacing`
+
+---
+
+### Task 12: Savings micro-rules in the leak analyzer
+
+**Files:**
+- Create: `src/lib/rules.ts`, `src/lib/rules.test.ts`, `src/components/cashflow/RulesPanel.tsx`, `src/components/cashflow/RuleForm.tsx`, `src/components/cashflow/SkipButton.tsx`
+- Modify: `src/state/store.ts`, `src/components/cashflow/LeakAnalyzer.tsx`, `README.md`, `scripts/shoot.mjs`
+
+**Interfaces:**
+- Consumes: v2 `rules`, `planDeposit`, `applyDeposit`, `BUFFER_VAULT_ID`, `commitWithToast` pattern (deposit toasts with Undo), `Odometer`, `announce`, `springs`.
+- Produces:
+  - `ruleMatches(rule: SavingsRule, item: LedgerItem): boolean`
+  - `roundUpCents(amountCents: Cents, unitCents: Cents): Cents`
+  - `pendingRoundUp(state: AppState, ruleId: string, now: Date): { cents: Cents; itemIds: string[] }`
+  - `planTrigger(state: AppState, ruleId: string, now: Date): AppState | null` (the next state, or null when the rule cannot run)
+  - `validateRule(input: NewRuleInput, state: AppState): Partial<Record<keyof NewRuleInput | 'form', string>>`, with `NewRuleInput = { kind; merchant; amountCents; targetVaultId; label }`
+  - Store: `triggerRule(ruleId: string): boolean`, `addRule(input: NewRuleInput): string | null`, `toggleRule(id: string): void`, `deleteRule(id: string): void`
+
+- [ ] **Step 1: Write the failing tests.**
+
+```ts
+test('roundUpCents', () => { expect([roundUpCents(465000, 50000), roundUpCents(1480000, 50000), roundUpCents(4200000, 50000)]).toEqual([35000, 20000, 0]); });
+test('seed round-ups this month', () => { expect(pendingRoundUp(s, 'roundup-impulse', now)).toEqual({ cents: 55000, itemIds: ['pickme', 'odel'] }); });
+test('skip rule deposits Rs 1,500 into the primary', () => {
+  const n = planTrigger(s, 'skip-dining', now)!;
+  expect(n.goals.find(g => g.id === 'leica')!.savedCents).toBe(198650000);
+  expect(n.vaults.find(v => v.id === 'fixed-deposit')!.freeCashCents).toBe(11850000);
+  expect(n.rules.find(r => r.id === 'skip-dining')!.movedCents).toBe(150000);
+});
+test('round-up sweeps the buffer into the vault once', () => {
+  const n = planTrigger(s, 'roundup-impulse', now)!;
+  expect(n.vaults.find(v => v.id === 'buffer')!.freeCashCents).toBe(28445000);
+  expect(n.vaults.find(v => v.id === 'money-market')!.freeCashCents).toBe(7555000);
+  expect(n.rules.find(r => r.id === 'roundup-impulse')!.sweptIds).toEqual(['pickme', 'odel']);
+  expect(planTrigger(n, 'roundup-impulse', now)).toBeNull();
+});
+test('no primary, no skip', () => { expect(planTrigger({ ...s, primaryGoalId: null }, 'skip-dining', now)).toBeNull(); });
+test('disabled rules do not run', () => {
+  expect(planTrigger({ ...s, rules: s.rules.map(r => ({ ...r, enabled: false })) }, 'skip-dining', now)).toBeNull();
+});
+test('validateRule', () => {
+  const ok = { kind: 'skip' as const, merchant: 'Cocktail bar', amountCents: 150000, targetVaultId: null, label: 'Skip a bar tab' };
+  expect(validateRule(ok, s)).toEqual({});
+  expect(validateRule({ ...ok, amountCents: 5000 }, s).amountCents).toBe('Enter at least Rs 100.');
+  expect(validateRule({ ...ok, amountCents: 5000001 }, s).amountCents).toBe('Enter Rs 50,000 or less.');
+  expect(validateRule({ ...ok, merchant: null }, s).merchant).toBe('Choose a merchant for a skip rule.');
+});
+```
+
+- [ ] **Step 2: Run `npm test -- rules`.** Expected: FAIL.
+
+- [ ] **Step 3: Implement `rules.ts` and the store actions.** `triggerRule` commits with a toast and Undo ("Rs 1,500 moved to Leica Q3") and announces per spec §11.5. `addRule` refuses a 9th rule (returns null).
+
+- [ ] **Step 4: Run `npm test`.** Expected: PASS.
+
+- [ ] **Step 5: Build `SkipButton`, `RulesPanel` and `RuleForm`** per spec §11.5: row micro-buttons, the panel with the primary counter (`Odometer`), switches, two-step delete, the round-up trigger, the Framer chip flight (none under reduced motion) and the inline form with named errors.
+
+- [ ] **Step 6: Update `README.md`.** Add the four upgrades to the feature list, one line each, and note the v2 migration under the same storage key.
+
+- [ ] **Step 7: Extend `shoot.mjs`** (fresh context per group):
+  - The PickMe Food row has "+ Rs 1,500"; no other impulse row has one.
+  - Press it: the counter's text becomes Rs 1,986,500, a toast with Undo appears, and the announcement names Leica Q3. Undo restores Rs 1,985,000.
+  - "Trigger rule now (+ Rs 550)" moves Rs 550; the button then disappears or disables, and "Rs 550 moved so far" shows.
+  - Add a skip rule on Cocktail bar for Rs 2,000: the Cocktail bar row gains "+ Rs 2,000". Reload: it persists.
+  - Submit the form empty: inline errors appear and focus moves to the first one.
+  - Reduced motion: no chip overlay element appears on trigger. Axe zero in both themes with the form open. No overflow at 320 px.
+
+- [ ] **Step 8: Verify.** `npm test`, `npm run build`, `shoot.mjs`: exit 0. Look at the leak analyzer in both themes at 1440 and 375.
+
+- [ ] **Step 9: Commit and push.** Message: `feat: add Qapital impulse-skip micro-rules`
