@@ -3,7 +3,7 @@
 // checks that the first Tab focuses the skip link, checks the goal grid layout (1440 and 390 px),
 // runs a quick-fund and Undo round trip against the header's Safe to spend, drives the allocator drawer
 // (focus trap, Esc, new goal, End key, wheel isolation, tap-to-set, Undo changes; bottom sheet over the nav pill at 390 px;
-// touch swipes that scroll the sheet without moving a slider),
+// touch swipes that scroll the sheet without moving a slider; grabbing a thumb keeps its value),
 // and exits 1 on any error or violation.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -275,6 +275,28 @@ async function drawerPass(page, theme) {
   const restored = await tokyo.getAttribute('aria-valuenow');
   console.log(`  Undo changes: Tokyo valuenow ${restored}`);
   if (restored !== '6500000') fail(`Undo changes left Tokyo at ${restored}`);
+
+  // Grabbing the thumb off-centre leaves the value; a 40 px drag of it raises the value.
+  await tokyo.scrollIntoViewIfNeeded();
+  let tb = await tokyo.boundingBox();
+  await page.mouse.move(tb.x + tb.width / 2 + 9, tb.y + tb.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const g0 = await tokyo.getAttribute('aria-valuenow');
+  console.log(`  mouse grab thumb +9 px, no move: Tokyo ${restored} -> ${g0}`);
+  if (g0 !== restored) fail(`mouse grab moved Tokyo from ${restored} to ${g0}`);
+  tb = await tokyo.boundingBox();
+  await page.mouse.move(tb.x + tb.width / 2 + 9, tb.y + tb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tb.x + tb.width / 2 + 49, tb.y + tb.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const g1 = await tokyo.getAttribute('aria-valuenow');
+  console.log(`  mouse drag thumb 40 px right: Tokyo ${g0} -> ${g1}`);
+  if (!(Number(g1) > Number(g0))) fail(`mouse thumb drag left Tokyo at ${g1}`);
+  await dialog.getByRole('button', { name: 'Undo changes' }).click();
+  await page.waitForTimeout(300);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(900);
   const back2 = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
@@ -361,13 +383,16 @@ async function touchPass(page, context, theme) {
   console.log(`  touch ${theme} pointer swipe without cancel: Tokyo ${v1} -> ${v2}`);
   if (v2 !== v1) fail(`pointer swipe changed Tokyo from ${v1} to ${v2}`);
 
-  // Tap at 25% sets the value.
+  // Tap at 25% sets the value. End first moves the thumb (27% at 6500000) clear of 25%; a tap on the thumb is a grab.
+  await tokyo.press('End');
+  await page.waitForTimeout(300);
+  const vEnd = await value();
   p = await at(0.25);
   await page.touchscreen.tap(p.x, p.y);
   await page.waitForTimeout(400);
   const v3 = await value();
-  console.log(`  touch ${theme} tap at 25%: Tokyo ${v2} -> ${v3}`);
-  if (v3 === v2) fail('touch tap at 25% did not set Tokyo');
+  console.log(`  touch ${theme} tap at 25%: Tokyo ${vEnd} -> ${v3}`);
+  if (v3 === vEnd) fail('touch tap at 25% did not set Tokyo');
 
   // A sideways drag from 10% to 30% scrubs.
   p = await at(0.1);
@@ -382,6 +407,33 @@ async function touchPass(page, context, theme) {
   const v4 = await value();
   console.log(`  touch ${theme} sideways drag 10% to 30%: Tokyo ${v3} -> ${v4}`);
   if (v4 === v3) fail('touch drag did not change Tokyo');
+
+  // Touching the thumb off-centre leaves the value; a 40 px drag of it raises the value.
+  await track.scrollIntoViewIfNeeded();
+  let tb = await tokyo.boundingBox();
+  let cx = tb.x + tb.width / 2 + 9;
+  const cy = tb.y + tb.height / 2;
+  await touch('touchStart', cx, cy);
+  await touch('touchEnd');
+  await page.waitForTimeout(300);
+  const v5 = await value();
+  console.log(`  touch ${theme} grab thumb +9 px, no move: Tokyo ${v4} -> ${v5}`);
+  if (v5 !== v4) fail(`touch grab moved Tokyo from ${v4} to ${v5}`);
+  await tokyo.press('Home');
+  await page.waitForTimeout(300);
+  const v6 = await value();
+  tb = await tokyo.boundingBox();
+  cx = tb.x + tb.width / 2 + 9;
+  await touch('touchStart', cx, cy);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', cx + i * 5, cy);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  const v7 = await value();
+  console.log(`  touch ${theme} drag thumb 40 px right: Tokyo ${v6} -> ${v7}`);
+  if (!(Number(v7) > Number(v6))) fail(`touch thumb drag left Tokyo at ${v7}`);
   await cdp.detach();
 }
 

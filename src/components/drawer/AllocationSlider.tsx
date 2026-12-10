@@ -54,6 +54,7 @@ function Tick({ left, flash }: { left: number; flash: number }) {
 /**
  * Custom slider: tap anywhere on the track to set a value (no drag needed), drag to scrub, or use the keys.
  * A touch on the track becomes a tap (under 8 px of travel), a drag (mostly sideways) or a scroll of the sheet (mostly vertical).
+ * Grabbing the thumb keeps the value; dragging it adds the pointer's travel.
  * Values snap to Rs 1,000 and never pass `limitCents`; a drag past it stretches the thumb up to 14 px, then springs back.
  */
 export function AllocationSlider({ label, valueCents, maxCents, limitCents, onChange, id, describedBy, invalid }: AllocationSliderProps) {
@@ -64,6 +65,8 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
   const reduce = useReducedMotion();
   const dragging = useRef(false);
   const pending = useRef<{ id: number; x: number; y: number } | null>(null);
+  /** Pointer x minus thumb centre at the start of a thumb drag; 0 for a track drag. */
+  const grab = useRef(0);
 
   const limit = Math.max(0, Math.floor(Math.min(limitCents, maxCents) / STEP) * STEP);
   const value = Math.min(limit, Math.max(0, valueCents));
@@ -118,23 +121,28 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     settle();
   };
 
-  const beginDrag = (el: HTMLDivElement, pointerId: number, clientX: number) => {
+  // A track drag sets the value under the pointer at once. A thumb drag changes nothing until the pointer moves,
+  // then follows the pointer's travel from where it grabbed the thumb.
+  const beginDrag = (el: HTMLDivElement, pointerId: number, clientX: number, onThumb: boolean) => {
     thumb.current?.focus({ preventScroll: true });
     el.setPointerCapture(pointerId);
     dragging.current = true;
-    fromPointer(clientX);
+    const r = rail.current?.getBoundingClientRect();
+    grab.current = onThumb && r ? clientX - (r.left + (valuePct / 100) * r.width) : 0;
+    if (!onThumb) fromPointer(clientX);
   };
 
   // preventDefault stops compatibility mouse events (and their focus change); scrolling follows touch-action alone.
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    const onThumb = e.target === thumb.current;
     // A touch on the track may start a scroll of the sheet, so it commits nothing yet. The thumb (touch-none) drags at once.
-    if (e.pointerType === 'touch' && e.target !== thumb.current) {
+    if (e.pointerType === 'touch' && !onThumb) {
       pending.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
     }
-    beginDrag(e.currentTarget, e.pointerId, e.clientX);
+    beginDrag(e.currentTarget, e.pointerId, e.clientX, onThumb);
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -144,13 +152,13 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
       const dy = Math.abs(e.clientY - p.y);
       if (dx > SLOP_PX && dx > dy) {
         pending.current = null;
-        beginDrag(e.currentTarget, e.pointerId, e.clientX);
+        beginDrag(e.currentTarget, e.pointerId, e.clientX, false);
       } else if (dy > SLOP_PX) {
         pending.current = null; // a scroll: the sheet keeps it
       }
       return;
     }
-    if (dragging.current) fromPointer(e.clientX);
+    if (dragging.current) fromPointer(e.clientX - grab.current);
   };
 
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
