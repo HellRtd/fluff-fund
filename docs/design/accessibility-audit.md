@@ -85,6 +85,8 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Quick-fund | per card | Deposit; toast with Undo | — | — |
 | Card menu | per card | Open popover, focus first item | Close, refocus trigger | ↑/↓ items |
 | Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End |
+| Routing canvas Restore, −, + | Cashflow canvas, before the ledger | Restore the opening buffer, or step Rs 1,000 | — | — |
+| Discretionary buffer and Goal pool pills | Cashflow canvas, each between its − and + | Announce on key release | — | ←/→ Rs 1,000, Shift or PageUp/PageDown Rs 10,000, Home/End |
 | Filters | ledger | Select filter | — | — |
 | Redirect / Undo | per row | Toggle redirect | — | — |
 | Vault chevron | per vault, before the hold button | Open or close its drawer | — | — |

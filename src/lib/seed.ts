@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import type { AppState, Goal, LedgerItem, Vault } from './types';
+import type { AppState, Goal, LedgerItem, SavingsRule, Vault } from './types';
 
 const goal = (
   id: string,
@@ -30,6 +30,34 @@ const LEDGER: [string, string, string, LedgerItem['kind'], number, number][] = [
   ['spotify', 'Spotify', 'Premium', 'recurring', 74900, 21],
 ];
 
+export const SEED_RULES: SavingsRule[] = [
+  {
+    id: 'skip-dining',
+    kind: 'skip',
+    merchant: 'PickMe Food',
+    label: 'Skip a food delivery',
+    amountCents: 150000,
+    targetVaultId: null,
+    enabled: true,
+    sweptIds: [],
+    movedCents: 0,
+  },
+  {
+    id: 'roundup-impulse',
+    kind: 'roundup',
+    merchant: null,
+    label: 'Round up impulse buys to Rs 500',
+    amountCents: 50000,
+    targetVaultId: 'money-market',
+    enabled: true,
+    sweptIds: [],
+    movedCents: 0,
+  },
+];
+
+/** Fresh copies, so no state shares the seed's arrays. */
+export const seedRules = (): SavingsRule[] => SEED_RULES.map((r) => ({ ...r, sweptIds: [...r.sweptIds] }));
+
 export function createSeedState(now: Date): AppState {
   const created = now.toISOString();
   const vaults: Vault[] = [
@@ -39,12 +67,13 @@ export function createSeedState(now: Date): AppState {
     { id: 'money-market', name: 'Money Market Fund', kind: 'Unit trust', apyBps: 875, freeCashCents: 7500000, sealed: false },
   ];
   return {
-    version: 1,
+    version: 2,
     seededAt: created,
     profile: {
       netIncomeCents: 85000000,
       fixedCostsCents: 45200000,
       impulseMonthlyAverageCents: 9500000,
+      discretionaryBudgetCents: 9500000,
       fixedBreakdown: [
         { label: 'Rent', cents: 18000000 },
         { label: 'Groceries', cents: 7200000 },
@@ -74,5 +103,7 @@ export function createSeedState(now: Date): AppState {
     })),
     primaryGoalId: 'leica',
     redirectedIds: [],
+    autoSweep: false,
+    rules: seedRules(),
   };
 }

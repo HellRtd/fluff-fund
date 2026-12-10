@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { createSeedState } from './seed';
-import { loadState, saveState } from './storage';
+import { loadState, migrateState, saveState } from './storage';
 
 const now = new Date('2026-12-10T09:00:00Z');
+const s = createSeedState(now);
 
 describe('storage', () => {
   test('round-trips state', () => {
@@ -16,7 +17,7 @@ describe('storage', () => {
   test('missing, corrupt or wrong-version data reseeds', () => {
     expect(loadState({ getItem: () => null }, now).primaryGoalId).toBe('leica');
     expect(loadState({ getItem: () => '{not json' }, now).goals).toHaveLength(5);
-    expect(loadState({ getItem: () => JSON.stringify({ version: 0 }) }, now).version).toBe(1);
+    expect(loadState({ getItem: () => JSON.stringify({ version: 0 }) }, now).version).toBe(2);
   });
 
   test('null storage and throwing storage never throw', () => {
@@ -41,5 +42,22 @@ describe('storage', () => {
         now,
       ),
     ).not.toThrow();
+  });
+  test('migrates v1 to v2', () => {
+    const { discretionaryBudgetCents, ...profile } = s.profile;
+    const v1 = { ...s, version: 1, profile } as Record<string, unknown>;
+    delete v1.autoSweep; delete v1.rules;
+    const m = migrateState(JSON.parse(JSON.stringify(v1)))!;
+    expect(m.version).toBe(2); expect(m.profile.discretionaryBudgetCents).toBe(9500000);
+    expect(m.autoSweep).toBe(false); expect(m.rules.map(r => r.id)).toEqual(['skip-dining', 'roundup-impulse']);
+  });
+  test('rejects malformed v2 fields', () => {
+    const bad = (patch: object) => migrateState(JSON.parse(JSON.stringify({ ...s, ...patch })));
+    expect(bad({ primaryGoalId: 7 })).toBeNull();
+    expect(bad({ redirectedIds: [1] })).toBeNull();
+    expect(bad({ goals: [{ ...s.goals[0], savedCents: 'x' }] })).toBeNull();
+    expect(bad({ rules: [{ ...s.rules[0], kind: 'boost' }] })).toBeNull();
+    expect(bad({ profile: { ...s.profile, netIncomeCents: null } })).toBeNull();
+    expect(migrateState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 });

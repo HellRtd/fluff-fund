@@ -8,7 +8,8 @@
 // lifts and skips on a key or press; the drawer keeps the wheel; Tab focus is never under the header
 // or nav pill; nav anchors land the section title below the header), then the Task 9 pass: reflow and clipping at
 // 320, 390, 768, 1440 px and 400% zoom, the film grain and card spotlight, a keyboard walkthrough of the audit's
-// Keyboard Navigation table, and the contrast table (scripts/contrast.mjs). Exits 1 on any error or violation.
+// Keyboard Navigation table, and the contrast table (scripts/contrast.mjs). Task 10: the routing canvas (figures, keys,
+// drag, linked pills, persistence, paused and reduced-motion pulses, reflow at 320 to 1440 px). Exits 1 on any error or violation.
 // Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -1465,6 +1466,187 @@ async function keyboardPass(browser, theme) {
 }
 
 
+// ---- Task 10: routing canvas ----
+
+/** The seed's day, so the Leica ETA reads 19 Feb 2027 whatever day the run is on. The clock then runs at real speed. */
+const SEED_DAY = new Date('2026-12-10T06:30:00Z');
+
+async function routingPage(browser, theme, viewport, options = {}) {
+  const { context, page } = await freshPage(browser, theme, viewport, options);
+  // setFixedTime would freeze Date.now, and with it GSAP's ticker; install + resume lets time flow from SEED_DAY.
+  await context.clock.install({ time: SEED_DAY });
+  await context.clock.resume();
+  await page.goto(url, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(SETTLE_MS);
+  return { context, page };
+}
+
+const routeCard = (page) => page.locator('[data-routing]').locator('xpath=ancestor::div[contains(@class,"spotlight")][1]');
+
+async function routingPass(browser, theme) {
+  // Figures, keys, End, drawer leftover, reload.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    const card = routeCard(page);
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    const text = norm(await card.textContent());
+    const pcts = ['60.7%', '11.2%', '28.1%'].filter((p) => text.includes(p));
+    const goalNodes = await card.locator('[data-route-goal]').count();
+    console.log(`  routing ${theme}: percentages ${pcts.join(' ')}, ${goalNodes} goal nodes`);
+    if (pcts.length !== 3) fail(`routing ${theme}: percentages shown ${pcts.join(',')}`);
+    if (goalNodes !== 5) fail(`routing ${theme}: ${goalNodes} goal nodes, expected 5`);
+    // The rise (Task 8's batch) finishes within 3 s of the card coming into view.
+    const risen = await card
+      .evaluate((el) => new Promise((done) => {
+        const wrap = el.closest('[data-rise]');
+        const t0 = performance.now();
+        const tick = () => (getComputedStyle(wrap).opacity === '1' ? done(true) : performance.now() - t0 > 3000 ? done(false) : requestAnimationFrame(tick));
+        tick();
+      }));
+    if (!risen) fail(`routing ${theme}: the canvas wrapper is below full opacity 3 s after it came into view`);
+    await card.screenshot({ path: path.join(outDir, `routing-1440-${theme}.png`) });
+
+    const disc = page.getByRole('slider', { name: 'Discretionary buffer' });
+    const pool = page.getByRole('slider', { name: 'Goal pool' });
+    const leicaEta = () => card.locator('[data-route-goal="leica"] [data-eta]').textContent().then(norm);
+    const poolBefore = norm(await pool.textContent());
+    const etaBefore = await leicaEta();
+    await disc.focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(400);
+    const now = Number(await disc.getAttribute('aria-valuenow'));
+    const poolAfter = norm(await pool.textContent());
+    const etaAfter = await leicaEta();
+    const said = norm(await page.locator('[role="status"]').first().textContent());
+    console.log(`  routing ${theme}: 10 x ArrowRight ${now}, pool ${poolBefore} -> ${poolAfter}, Leica ${etaBefore} -> ${etaAfter}, said "${said}"`);
+    if (now !== 10500000) fail(`routing ${theme}: aria-valuenow ${now} after 10 ArrowRight, expected 10500000`);
+    if (poolBefore !== '28.1%' || poolAfter !== '26.9%') fail(`routing ${theme}: goal pool pill ${poolBefore} -> ${poolAfter}`);
+    if (etaBefore !== '19 Feb 2027' || etaAfter !== '3 Mar 2027') fail(`routing ${theme}: Leica ETA ${etaBefore} -> ${etaAfter}`);
+    if (said !== 'Goal pool Rs 228,821 a month. Leica Q3 now 3 Mar 2027.') fail(`routing ${theme}: release announcement "${said}"`);
+    const valuetext = await disc.getAttribute('aria-valuetext');
+    if (norm(valuetext ?? '') !== 'Discretionary buffer Rs 105,000, 12.4% of income') fail(`routing ${theme}: aria-valuetext "${valuetext}"`);
+
+    // The goal pool pill moves the same value the other way.
+    await pool.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(200);
+    const linked = Number(await disc.getAttribute('aria-valuenow'));
+    if (linked !== 10400000) fail(`routing ${theme}: ArrowRight on the goal pool left the buffer at ${linked}, expected 10400000`);
+
+    await disc.focus();
+    await page.keyboard.press('End');
+    await page.waitForTimeout(400);
+    const end = Number(await disc.getAttribute('aria-valuenow'));
+    console.log(`  routing ${theme}: End ${end}`);
+    if (end !== 12582100) fail(`routing ${theme}: End gives ${end}, expected 12582100`);
+    const leftoverRow = page.locator('#cashflow li').filter({ hasText: /^Leftover for Leica Q3/ });
+    const leftover = norm(await leftoverRow.locator('span.font-mono').first().textContent());
+    if (leftover !== 'Rs 0') fail(`routing ${theme}: Surplus split leftover reads "${leftover}"`);
+    await page.locator('#cashflow').getByRole('button', { name: 'Adjust allocation', exact: true }).click();
+    await page.waitForTimeout(900);
+    const drawer = norm(await page.getByRole('dialog').textContent());
+    const allAllocated = drawer.includes('Rs 208,000 of Rs 208,000 allocated') && drawer.includes('Every rupee of surplus is allocated.');
+    console.log(`  routing ${theme}: drawer leftover Rs 0 ${allAllocated}`);
+    if (!allAllocated) fail(`routing ${theme}: the drawer does not show a Rs 0 leftover`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(SETTLE_MS);
+    const kept = Number(await page.getByRole('slider', { name: 'Discretionary buffer' }).getAttribute('aria-valuenow'));
+    console.log(`  routing ${theme}: after reload ${kept}`);
+    if (kept !== 12582100) fail(`routing ${theme}: value after reload ${kept}, expected 12582100`);
+    await context.close();
+  }
+
+  // Pointer drag (1 px = Rs 500), delta chip, release announcement, + button, Restore.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    const card = routeCard(page);
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    const disc = page.getByRole('slider', { name: 'Discretionary buffer' });
+    const box = await disc.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const grabbed = Number(await disc.getAttribute('aria-valuenow'));
+    await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 5 });
+    await page.waitForTimeout(300);
+    const dragged = Number(await disc.getAttribute('aria-valuenow'));
+    const chip = norm((await card.locator('[data-route-goal="leica"]').textContent()) ?? '');
+    await card.screenshot({ path: path.join(outDir, `routing-1440-${theme}-drag.png`) });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const said = norm(await page.locator('[role="status"]').first().textContent());
+    const chipGone = !/\+12 days/.test(norm(await card.locator('[data-route-goal="leica"]').textContent()));
+    console.log(`  routing ${theme}: grab ${grabbed}, drag 20 px ${dragged}, chip "${chip}", released "${said}"`);
+    if (grabbed !== 9500000) fail(`routing ${theme}: grabbing the pill moved it to ${grabbed}`);
+    if (dragged !== 10500000) fail(`routing ${theme}: a 20 px drag gave ${dragged}, expected 10500000`);
+    if (!/\+12 days/.test(chip)) fail(`routing ${theme}: no "+12 days" chip on Leica during the drag ("${chip}")`);
+    if (!chipGone) fail(`routing ${theme}: the delta chip stayed after release`);
+    if (said !== 'Goal pool Rs 228,821 a month. Leica Q3 now 3 Mar 2027.') fail(`routing ${theme}: drag release announcement "${said}"`);
+
+    await page.getByRole('button', { name: 'Raise discretionary buffer by Rs 1,000' }).click();
+    await page.waitForTimeout(200);
+    const plus = Number(await disc.getAttribute('aria-valuenow'));
+    if (plus !== 10600000) fail(`routing ${theme}: + gave ${plus}, expected 10600000`);
+    await page.getByRole('button', { name: /^Restore Rs 95,000/ }).click();
+    await page.waitForTimeout(200);
+    const restored = Number(await disc.getAttribute('aria-valuenow'));
+    if (restored !== 9500000) fail(`routing ${theme}: Restore gave ${restored}, expected 9500000`);
+    await runAxe(page, `${theme} 1440 routing canvas`);
+    await context.close();
+  }
+
+  // Pause live figures pauses every pulse.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    const states = () => page.evaluate(() => [...document.querySelectorAll('[data-pulse]')].map((p) => getComputedStyle(p).animationPlayState));
+    const running = await states();
+    await page.getByRole('button', { name: 'Pause live figures' }).click();
+    await page.waitForTimeout(300);
+    const paused = await states();
+    console.log(`  routing ${theme}: ${running.length} pulse paths, running ${running.every((s) => s === 'running')}, paused ${paused.every((s) => s === 'paused')}`);
+    if (running.length === 0 || !running.every((s) => s === 'running')) fail(`routing ${theme}: pulses not running (${running.join()})`);
+    if (paused.length === 0 || !paused.every((s) => s === 'paused')) fail(`routing ${theme}: pulses after pause ${paused.join()}`);
+    await context.close();
+  }
+
+  // Reduced motion: no pulse overlays, the connectors still drawn.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 }, { reducedMotion: 'reduce' });
+    const r = await page.evaluate(() => ({
+      pulses: document.querySelectorAll('[data-pulse]').length,
+      edges: document.querySelectorAll('[data-routing] > svg path').length,
+    }));
+    console.log(`  routing ${theme} reduced motion: ${r.pulses} pulse paths, ${r.edges} connectors`);
+    if (r.pulses !== 0) fail(`routing ${theme}: ${r.pulses} pulse paths under reduced motion`);
+    if (r.edges !== 8) fail(`routing ${theme}: ${r.edges} connectors under reduced motion, expected 8`);
+    await context.close();
+  }
+
+  // No overflow at 320, 375, 768 and 1440 px, page and card; screenshots at 375.
+  for (const width of [320, 375, 768, 1440]) {
+    const { context, page } = await routingPage(browser, theme, { width, height: 900 });
+    const card = routeCard(page);
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    await checkReflow(page, `${theme} ${width}px routing`);
+    const inside = await card.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const kids = [...el.querySelectorAll('*')].filter((n) => !n.closest('.sr-only'));
+      return b.left >= 0 && b.right <= innerWidth && kids.every((n) => n.getBoundingClientRect().right <= b.right + 1);
+    });
+    if (!inside) fail(`routing ${theme} ${width}px: something in the canvas runs past the card`);
+    const clipped = (await clippedText(page)).filter((c) => /%|Rs|Restore|Lower|Raise/.test(c));
+    for (const c of clipped) fail(`routing ${theme} ${width}px: clipped ${c}`);
+    if (width === 375) await card.screenshot({ path: path.join(outDir, `routing-375-${theme}.png`) });
+    await context.close();
+  }
+}
+
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
 const browser = await chromium.launch();
@@ -1520,6 +1702,7 @@ try {
     await responsivePass(browser, theme);
     await effectsPass(browser, theme);
     await keyboardPass(browser, theme);
+    await routingPass(browser, theme);
   }
   console.log('contrast table against src/index.css');
   if (checkContrast()) fail('contrast: a pair is under its required ratio');

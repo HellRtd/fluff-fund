@@ -34,11 +34,25 @@ export interface Profile {
   netIncomeCents: Cents;
   fixedCostsCents: Cents;
   impulseMonthlyAverageCents: Cents;
+  /** The planned monthly discretionary spend. The surplus subtracts this in place of the historical average. */
+  discretionaryBudgetCents: Cents;
   fixedBreakdown: { label: string; cents: Cents }[];
 }
 
+export interface SavingsRule {
+  id: string;
+  kind: 'skip' | 'roundup';
+  merchant: string | null;      // ledger merchant it attaches to; null = every impulse purchase
+  label: string;                // sentence case, ≤ 40 chars
+  amountCents: Cents;           // skip: the amount moved per trigger; roundup: the rounding unit
+  targetVaultId: string | null; // null = the primary goal; else a vault id
+  enabled: boolean;
+  sweptIds: string[];           // roundup: ledger ids already swept
+  movedCents: Cents;            // lifetime total this rule moved
+}
+
 export interface AppState {
-  version: 1;
+  version: 2;
   seededAt: string;
   profile: Profile;
   goals: Goal[];
@@ -46,6 +60,8 @@ export interface AppState {
   ledger: LedgerItem[];
   primaryGoalId: string | null;
   redirectedIds: string[];
+  autoSweep: boolean;
+  rules: SavingsRule[];
 }
 
 export interface GoalModel {

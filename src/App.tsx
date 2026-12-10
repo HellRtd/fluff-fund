@@ -1,6 +1,7 @@
 import { MotionConfig } from 'framer-motion';
 import { useState } from 'react';
 import { LeakAnalyzer } from './components/cashflow/LeakAnalyzer';
+import { RoutingCanvas } from './components/cashflow/RoutingCanvas';
 import { SurplusSplit } from './components/cashflow/SurplusSplit';
 import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
 import { NoiseOverlay } from './components/effects/NoiseOverlay';
@@ -64,6 +65,9 @@ export default function App() {
                   <GoalGrid />
                 ) : s.id === 'cashflow' ? (
                   <div className="grid grid-cols-12 gap-6">
+                    <div data-rise className="col-span-12">
+                      <RoutingCanvas />
+                    </div>
                     <LeakAnalyzer />
                     <SurplusSplit />
                   </div>

@@ -18,7 +18,7 @@ export function SurplusSplit() {
   const recurring = ledger
     .filter((i) => i.kind === 'recurring' && !redirectedIds.includes(i.id))
     .reduce((s, i) => s + i.amountCents, 0);
-  const discretionary = recurring + profile.impulseMonthlyAverageCents;
+  const discretionary = recurring + profile.discretionaryBudgetCents;
   const income = profile.netIncomeCents;
   const funnelStart = income > 0 ? ((profile.fixedCostsCents + discretionary) / income) * 100 : 0;
 

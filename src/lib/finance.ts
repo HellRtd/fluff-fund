@@ -14,8 +14,8 @@ export function surplusCents(state: AppState, redirectedIds: readonly string[] =
   const recurring = state.ledger
     .filter((i) => i.kind === 'recurring' && !redirectedIds.includes(i.id))
     .reduce((sum, i) => sum + i.amountCents, 0);
-  const { netIncomeCents, fixedCostsCents, impulseMonthlyAverageCents } = state.profile;
-  return netIncomeCents - fixedCostsCents - recurring - impulseMonthlyAverageCents;
+  const { netIncomeCents, fixedCostsCents, discretionaryBudgetCents } = state.profile;
+  return netIncomeCents - fixedCostsCents - recurring - discretionaryBudgetCents;
 }
 
 export function safeToSpendCents(vaults: readonly Vault[]): Cents {

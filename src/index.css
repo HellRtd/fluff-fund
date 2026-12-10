@@ -140,6 +140,33 @@ body {
 }
 
 /*
+ * Routing canvas pulses: dashes on a pathLength="100" copy of each money path. "Pause live figures" sets
+ * data-paused on the overlay; under reduced motion the overlays are not rendered (and stay hidden here too).
+ */
+@keyframes route-pulse {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.route-pulse {
+  animation: route-pulse 3.2s linear infinite;
+}
+
+[data-paused] .route-pulse {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-pulse {
+    display: none;
+  }
+}
+
+/*
  * Card spotlight. ::before is a 1 px ring lit by a radial gradient at the pointer (--x, --y, written
  * by Card), ::after is a 4% wash. Both are pointer-transparent, fade in on hover and stay off for touch.
  * The card's own border still draws its edge, so nothing depends on the effect.

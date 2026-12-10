@@ -13,6 +13,7 @@ import {
   trimAllocations,
 } from '../lib/finance';
 import { formatMoney, type Cents } from '../lib/money';
+import { clampDiscretionary } from '../lib/router';
 import { createSeedState } from '../lib/seed';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
@@ -39,6 +40,8 @@ export interface AppStore {
   quickFund(goalId: string, cents: Cents): boolean;
   setPrimary(goalId: string | null): void;
   setAllocation(goalId: string, cents: Cents): Cents;
+  /** Clamps to Rs 0 and the promised allocations on the Rs 1,000 grid; returns the applied value. */
+  setDiscretionaryBudget(cents: Cents): Cents;
   restoreAllocations(snapshot: Record<string, Cents>): void;
   addGoal(input: NewGoalInput): string | null;
   deleteGoal(id: string): void;
@@ -125,6 +128,15 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         const d = get().data;
         const value = clampAllocation(d, goalId, cents);
         commit({ ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: value } : g)) });
+        return value;
+      },
+
+      setDiscretionaryBudget(cents) {
+        const d = get().data;
+        const value = clampDiscretionary(d, cents);
+        if (value !== d.profile.discretionaryBudgetCents) {
+          commit({ ...d, profile: { ...d.profile, discretionaryBudgetCents: value } });
+        }
         return value;
       },
 
