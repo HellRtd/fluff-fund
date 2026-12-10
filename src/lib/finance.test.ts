@@ -9,6 +9,7 @@ import {
   planDeposit,
   trimAllocations,
 } from './finance';
+import { formatDate } from './dates';
 import { createSeedState } from './seed';
 
 const now = new Date(2026, 11, 10, 12);
@@ -26,6 +27,7 @@ describe('finance engine', () => {
     const leica = m.goals.find((g) => g.goal.id === 'leica')!;
     expect(leica.rateCents).toBe(7082100);
     expect(leica.etaDays).toBeCloseTo(70.912, 2);
+    expect(formatDate(leica.etaDate!)).toBe('19 Feb 2027');
     expect(m.goals.find((g) => g.goal.id === 'op1')!.etaDays).toBeCloseTo(574.919, 2);
   });
   test('daysFaster: recurring adds to leftover, impulse is a one-time lump', () => {

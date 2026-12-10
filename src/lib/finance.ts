@@ -71,7 +71,7 @@ function build(state: AppState, now: Date, redirectedIds: readonly string[]): Mo
       boostCents,
       remainingCents,
       etaDays,
-      etaDate: Number.isFinite(etaDays) ? addDays(now, etaDays) : null,
+      etaDate: Number.isFinite(etaDays) ? addDays(now, Math.ceil(etaDays)) : null,
       progress: goal.targetCents > 0 ? Math.min(1, goal.savedCents / goal.targetCents) : 0,
     };
   });

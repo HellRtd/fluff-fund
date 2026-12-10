@@ -17,6 +17,8 @@ export function VelocityChart({ model }: { model: Model }) {
   const listId = `${ids}-list`;
   const reduce = useReducedMotion();
   const now = useMemo(() => new Date(), [model]);
+  // Same rule as finance etaDate: a goal funded part-way through a day is funded by its end.
+  const dateAt = (day: number) => addDays(now, Math.ceil(day));
 
   const { horizonDays, points, markers } = useMemo(() => projectionSeries(model), [model]);
   const first = points[0]!.cents;
@@ -33,7 +35,7 @@ export function VelocityChart({ model }: { model: Model }) {
   const months: { f: number; label: string; even: boolean }[] = [];
   for (let k = 1; k * 3 * DAYS_PER_MONTH < horizonDays * 0.97; k++) {
     const day = k * 3 * DAYS_PER_MONTH;
-    months.push({ f: fx(day), label: formatMonthLabel(addDays(now, day)), even: k % 2 === 0 });
+    months.push({ f: fx(day), label: formatMonthLabel(dateAt(day)), even: k % 2 === 0 });
   }
 
   const restDay = markers.find((m) => m.goalId === model.primaryGoalId)?.day ?? horizonDays * 0.3;
@@ -113,7 +115,6 @@ export function VelocityChart({ model }: { model: Model }) {
     }
     const sample = points[Math.round((px / r.width) * (points.length - 1))]!;
     setHoverDay(best ? best.day : sample.day);
-    setTipHidden(false);
     setEngaged(true);
   };
 
@@ -121,7 +122,7 @@ export function VelocityChart({ model }: { model: Model }) {
     setHoverDay(m.day);
     setTipHidden(false);
     setEngaged(true);
-    setReadout(`${formatDate(addDays(now, m.day))}: ${formatMoney(m.cents)}, ${m.label} fully funded`);
+    setReadout(`${formatDate(dateAt(m.day))}: ${formatMoney(m.cents)}, ${m.label} fully funded`);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -160,7 +161,11 @@ export function VelocityChart({ model }: { model: Model }) {
         onKeyDown={onKeyDown}
         onPointerDown={scrub}
         onPointerMove={scrub}
-        onPointerEnter={() => setPointerInside(true)}
+        onPointerEnter={() => {
+          setPointerInside(true);
+          // A tooltip dismissed with Esc returns only on a fresh entry (WCAG 1.4.13).
+          setTipHidden(false);
+        }}
         onPointerLeave={(e) => {
           setPointerInside(false);
           // A tap keeps its reading; a mouse leaving returns the crosshair to rest.
@@ -175,7 +180,7 @@ export function VelocityChart({ model }: { model: Model }) {
           {markers.length ? (
             markers.map((m) => (
               <li key={m.goalId}>
-                {m.label} fully funded by {formatDate(addDays(now, m.day))}
+                {m.label} fully funded by {formatDate(dateAt(m.day))}
               </li>
             ))
           ) : (
@@ -257,7 +262,7 @@ export function VelocityChart({ model }: { model: Model }) {
             className={`pointer-events-none absolute w-(--tip-w) rounded-2xl ${engaged ? '' : 'max-md:hidden'} border border-fg/12 bg-glass px-3 py-2.5 backdrop-blur-md md:px-3.5 md:py-3`}
             style={{ left: tipLeft, top: tipTop }}
           >
-            <div className="font-mono text-[11px] text-muted">{formatDate(addDays(now, day))}</div>
+            <div className="font-mono text-[11px] text-muted">{formatDate(dateAt(day))}</div>
             <div className="mt-1 font-mono text-base tnum md:text-lg">{formatMoney(value)}</div>
             {onMarker && <div className="mt-1.5 text-xs text-accent">{onMarker.label} fully funded</div>}
           </motion.div>

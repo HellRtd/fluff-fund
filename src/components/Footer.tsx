@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../state/store';
+import { ThemeToggle } from './header/ThemeToggle';
 
 /** Reset needs a second click. It stays armed until focus leaves or Esc, with no timer (WCAG 2.2.1). */
 function ResetButton() {
@@ -38,7 +39,10 @@ export function Footer() {
         </p>
         <p className="m-0 mt-3.5 text-[13px] text-muted">Data stays in this browser.</p>
       </div>
-      <ResetButton />
+      <div className="flex items-center gap-3">
+        <ThemeToggle />
+        <ResetButton />
+      </div>
     </footer>
   );
 }
