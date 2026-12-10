@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 
@@ -11,23 +11,30 @@ export function Toasts() {
   const toast = useApp((s) => s.toasts.at(-1));
   const dismiss = useApp((s) => s.dismissToast);
   const undo = useApp((s) => s.undoToast);
-  const [held, setHeld] = useState(false);
+  const el = useRef<HTMLDivElement>(null);
   const id = toast?.id;
   const sticky = Boolean(toast?.undo);
 
   // A new toast replaces older ones for good, and starts unheld.
   useEffect(() => {
-    setHeld(false);
     if (!id) return;
     const { toasts, dismissToast } = appStore.getState();
     for (const t of toasts) if (t.id !== id) dismissToast(t.id);
   }, [id]);
 
   useEffect(() => {
-    if (!id || sticky || held) return;
-    const t = setTimeout(() => dismiss(id), 6000);
+    if (!id || sticky) return;
+    let t: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      t = setTimeout(() => {
+        const node = el.current;
+        if (node && (node.matches(':hover') || node.contains(document.activeElement))) arm();
+        else dismiss(id);
+      }, 6000);
+    };
+    arm();
     return () => clearTimeout(t);
-  }, [id, sticky, held, dismiss]);
+  }, [id, sticky, dismiss]);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 lg:bottom-6">
@@ -35,14 +42,11 @@ export function Toasts() {
         {toast && (
           <motion.div
             key={toast.id}
+            ref={el}
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={springs.snappy}
-            onMouseEnter={() => setHeld(true)}
-            onMouseLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
             className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-fg/8 bg-surface/90 py-1 pr-1 pl-5 text-sm shadow-xl backdrop-blur-md"
           >
             <span className="py-2 pr-2">{toast.text}</span>
