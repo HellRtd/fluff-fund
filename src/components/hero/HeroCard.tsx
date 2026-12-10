@@ -1,10 +1,11 @@
 import { Pause, Play } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { formatDate } from '../../lib/dates';
 import { interestThisMonthCents } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import { gsap, MOTION_OK, useGSAP } from '../../motion/gsap';
 import { useApp, useModel } from '../../state/store';
+import { UnassignedPill } from '../header/UnassignedPill';
 import { Card } from '../ui/Card';
 import { Odometer } from '../ui/Odometer';
 import { VelocityChart } from './VelocityChart';
@@ -33,7 +34,8 @@ function InterestTicker() {
   return <span ref={node} className="font-mono text-[15px] text-growth tnum" />;
 }
 
-export function HeroCard() {
+/** `children` render after the card, inside the Overview section: the rows under the hero. */
+export function HeroCard({ children }: { children?: ReactNode }) {
   const model = useModel();
   const paused = useApp((s) => s.ui.livePaused);
   const setLivePaused = useApp((s) => s.setLivePaused);
@@ -76,7 +78,8 @@ export function HeroCard() {
       </h2>
       <Card radius="hero" className="px-5 pt-7 pb-6 md:px-10 md:pt-10 md:pb-8">
         {/* Negative speed: the figures move slower than the page, trailing it by about 40 px. */}
-        <div ref={figures} data-scroll data-scroll-speed="-0.045">
+        {/* z-10: the pill's dialog (below md) opens over the chart that follows. */}
+        <div ref={figures} data-scroll data-scroll-speed="-0.045" className="relative z-10">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
             <div className="min-w-0">
               {/* The opening splits the hidden copy into lines; the sr-only copy is what is read. */}
@@ -91,6 +94,10 @@ export function HeroCard() {
                   Rs
                 </span>
                 <Odometer value={total.replace(RS_PREFIX, '')} ariaLabel={total} />
+              </div>
+              {/* From md the pill sits in the header instead; display: none keeps one copy in the tree. */}
+              <div className="mt-4 md:hidden">
+                <UnassignedPill placement="hero" />
               </div>
             </div>
             <div className="md:text-right">
@@ -147,6 +154,7 @@ export function HeroCard() {
           </div>
         </div>
       </Card>
+      {children}
     </section>
   );
 }

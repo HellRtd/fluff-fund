@@ -9,6 +9,7 @@ import { useApp } from '../../state/store';
 import { NavPill, SECTIONS } from './NavPill';
 import { SafeToSpend } from './SafeToSpend';
 import { ThemeToggle } from './ThemeToggle';
+import { UnassignedPill } from './UnassignedPill';
 
 const SECTION_IDS = SECTIONS.map((s) => s.id);
 const RING = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
@@ -44,7 +45,7 @@ export function Header() {
     <>
       <header
         ref={header}
-        className={`sticky top-4 z-40 flex items-center justify-between gap-3 rounded-full border border-fg/8 bg-glass py-3 pr-3 pl-4 backdrop-blur-md transition-[padding,background-color] duration-[400ms] ease-out-expo motion-reduce:transition-none sm:gap-4 sm:pl-6 data-[compact]:bg-[color-mix(in_srgb,var(--glass),var(--surface)_40%)] data-[compact]:py-2 data-[compact]:pr-2`}
+        className={`sticky top-4 z-40 flex items-center justify-between gap-3 rounded-full border border-fg/8 bg-glass py-3 pr-3 pl-4 backdrop-blur-md transition-[padding,background-color] duration-[400ms] ease-out-expo motion-reduce:transition-none sm:gap-4 sm:pl-6 lg:gap-3 xl:gap-4 data-[compact]:bg-[color-mix(in_srgb,var(--glass),var(--surface)_40%)] data-[compact]:py-2 data-[compact]:pr-2`}
       >
         <a
           href="#overview"
@@ -62,7 +63,12 @@ export function Header() {
 
         <NavPill variant="bar" active={active} onSelect={go} />
 
-        <div className="flex items-center gap-2.5 sm:gap-3.5">
+        {/* From lg to xl the nav bar shares the row: New goal drops to its icon and the gaps tighten. */}
+        <div className="flex items-center gap-2.5 sm:gap-3.5 lg:gap-2.5 xl:gap-3.5">
+          {/* Below md the pill sits in the hero card instead; display: none keeps one copy in the tree. */}
+          <div className="hidden md:block">
+            <UnassignedPill placement="header" />
+          </div>
           <SafeToSpend />
           <div className="hidden md:block">
             <ThemeToggle />
@@ -72,7 +78,7 @@ export function Header() {
             onClick={() => openDrawer('new')}
             whileTap={{ scale: 0.94 }}
             transition={springs.bouncy}
-            className={`hidden h-11 flex-none items-center gap-2 rounded-full bg-accent-fill px-[22px] font-semibold whitespace-nowrap text-on-accent md:inline-flex ${RING}`}
+            className={`hidden h-11 flex-none items-center gap-2 rounded-full bg-accent-fill px-[22px] font-semibold whitespace-nowrap text-on-accent md:inline-flex lg:hidden xl:inline-flex ${RING}`}
           >
             <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
             New goal
@@ -83,7 +89,7 @@ export function Header() {
             whileTap={{ scale: 0.94 }}
             transition={springs.bouncy}
             aria-label="New goal"
-            className={`grid size-11 flex-none place-items-center rounded-full bg-accent-fill text-on-accent md:hidden ${RING}`}
+            className={`grid size-11 flex-none place-items-center rounded-full bg-accent-fill text-on-accent md:hidden lg:grid xl:hidden ${RING}`}
           >
             <Plus size={20} strokeWidth={1.5} aria-hidden="true" />
           </motion.button>

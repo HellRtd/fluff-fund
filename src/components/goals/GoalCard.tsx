@@ -113,7 +113,12 @@ export function GoalCard({ gm }: { gm: GoalModel }) {
         </p>
 
         <div className="mt-6">
-          <SegmentedProgress progress={gm.progress} label={`${goal.shortName} saved`} />
+          <SegmentedProgress
+            progress={gm.progress}
+            label={`${goal.shortName} saved`}
+            rollover={goal.targetCents > 0 ? gm.rolloverCents / goal.targetCents : 0}
+            rolloverLabel={`Projected rollover boost ${formatMoney(gm.rolloverCents)}`}
+          />
         </div>
 
         <div className="mt-3 flex items-baseline gap-2 text-[13px] text-muted">

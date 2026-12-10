@@ -50,7 +50,7 @@ function Tab({
     y.set(0);
   };
 
-  const size = variant === 'bar' ? 'px-4 text-[13px] xl:px-[18px]' : 'px-2.5 text-xs sm:px-4 sm:text-[13px]';
+  const size = variant === 'bar' ? 'px-3 text-[13px] xl:px-[18px]' : 'px-2.5 text-xs sm:px-4 sm:text-[13px]';
   return (
     <a
       href={`#${id}`}

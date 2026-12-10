@@ -1,5 +1,6 @@
 import { addDays, DAYS_PER_MONTH } from './dates';
 import type { Cents } from './money';
+import { monthPacing } from './pacing';
 import type { AppState, DepositPlan, Goal, GoalModel, Model, Vault } from './types';
 
 export const BUFFER_VAULT_ID = 'buffer';
@@ -48,6 +49,7 @@ function build(state: AppState, now: Date, redirectedIds: readonly string[]): Mo
   const leftover = surplus - allocated;
   const primary = state.goals.find((g) => g.id === state.primaryGoalId && !isFunded(g));
   const primaryId = primary ? primary.id : null;
+  const rollover = state.autoSweep && primaryId ? monthPacing(state, now).rolloverCents : 0;
 
   const goals: GoalModel[] = state.goals.map((goal) => {
     const funded = isFunded(goal);
@@ -55,8 +57,9 @@ function build(state: AppState, now: Date, redirectedIds: readonly string[]): Mo
     const effectiveAllocationCents = funded ? 0 : goal.allocationCents;
     const rateCents = funded ? 0 : effectiveAllocationCents + (isPrimary ? Math.max(0, leftover) : 0);
     const boostCents = isPrimary ? lump : 0;
+    const rolloverCents = isPrimary ? rollover : 0;
     const remainingCents = Math.max(0, goal.targetCents - goal.savedCents);
-    const toGo = Math.max(0, remainingCents - boostCents);
+    const toGo = Math.max(0, remainingCents - boostCents - rolloverCents);
     let etaDays: number;
     if (funded) etaDays = 0;
     else if (toGo === 0) etaDays = 0;
@@ -69,6 +72,7 @@ function build(state: AppState, now: Date, redirectedIds: readonly string[]): Mo
       effectiveAllocationCents,
       rateCents,
       boostCents,
+      rolloverCents,
       remainingCents,
       etaDays,
       etaDate: Number.isFinite(etaDays) ? addDays(now, Math.ceil(etaDays)) : null,

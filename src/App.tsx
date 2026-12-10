@@ -8,6 +8,7 @@ import { NoiseOverlay } from './components/effects/NoiseOverlay';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
+import { PacingCard } from './components/overview/PacingCard';
 import { GoalGrid } from './components/goals/GoalGrid';
 import { VaultWall } from './components/vaults/VaultWall';
 import { Announcer } from './components/ui/Announcer';
@@ -57,7 +58,13 @@ export default function App() {
           <Header />
           <main id="main" tabIndex={-1} className="outline-none">
             <h1 className="sr-only">Fluff Fund</h1>
-            <HeroCard />
+            <HeroCard>
+              <div className="mt-6 grid grid-cols-12 gap-6">
+                <div data-rise className="col-span-12">
+                  <PacingCard />
+                </div>
+              </div>
+            </HeroCard>
             {SECTIONS.map((s) => (
               <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
                 <SectionHeader id={s.id} title={s.title} intro={s.intro} />

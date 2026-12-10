@@ -86,4 +86,29 @@ describe('app store', () => {
     expect(d.profile.discretionaryBudgetCents).toBe(33382100);
     expect(computeModel(d, now).leftoverCents).toBeGreaterThanOrEqual(0);
   });
+  test('assignUnassigned gives the exact leftover, off the grid, and announces it', () => {
+    st.getState().assignUnassigned('tokyo');
+    const d = st.getState().data;
+    expect(d.goals.find((g) => g.id === 'tokyo')!.allocationCents).toBe(9582100);
+    expect(computeModel(d, now).leftoverCents).toBe(0);
+    expect(st.getState().ui.announcement).toBe(`${formatMoney(3082100)} a month assigned to Tokyo.`);
+    expect(st.getState().toasts).toHaveLength(0);
+    st.getState().assignUnassigned('reserve');
+    expect(st.getState().data.goals.find((g) => g.id === 'reserve')!.allocationCents).toBe(6000000);
+  });
+  test('rebalance moves the pull between goals and announces the new date', () => {
+    st.getState().setAllocation('leica', 7000000);
+    st.getState().rebalance('leica', 'reserve', 2500000);
+    const goals = st.getState().data.goals;
+    expect(goals.find((g) => g.id === 'leica')!.allocationCents).toBe(9500000);
+    expect(goals.find((g) => g.id === 'reserve')!.allocationCents).toBe(3500000);
+    expect(st.getState().ui.announcement).toMatch(/^Moved Rs\u00a025,000 a month from Reserve to Leica Q3\. Leica Q3 now /);
+    expect(st.getState().toasts).toHaveLength(0);
+    st.getState().rebalance('leica', 'op1', 9900000);
+    expect(st.getState().data.goals.find((g) => g.id === 'op1')!.allocationCents).toBe(1800000);
+  });
+  test('setAutoSweep persists the flag', () => {
+    st.getState().setAutoSweep(true);
+    expect(st.getState().data.autoSweep).toBe(true);
+  });
 });

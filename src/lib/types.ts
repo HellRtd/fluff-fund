@@ -71,6 +71,8 @@ export interface GoalModel {
   effectiveAllocationCents: Cents;
   rateCents: Cents;
   boostCents: Cents;
+  /** Projected month-end sweep of the unspent buffer: the primary's only, while auto-sweep is on. Never a deposit. */
+  rolloverCents: Cents;
   remainingCents: Cents;
   etaDays: number;
   etaDate: Date | null;

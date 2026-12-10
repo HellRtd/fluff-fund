@@ -167,6 +167,44 @@ body {
 }
 
 /*
+ * Unassigned cash pill: a 1 px accent ring that swells and fades, 2.4 s. "Pause live figures" sets
+ * data-paused on the pill; under reduced motion the pulse is not rendered and the static ring carries the state.
+ */
+@keyframes unassigned-pulse {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+.unassigned-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: unassigned-pulse 2.4s ease-out infinite;
+}
+
+.unassigned-pulse[data-paused]::after {
+  animation: none;
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unassigned-pulse::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/*
  * Card spotlight. ::before is a 1 px ring lit by a radial gradient at the pointer (--x, --y, written
  * by Card), ::after is a 4% wash. Both are pointer-transparent, fade in on hover and stay off for touch.
  * The card's own border still draws its edge, so nothing depends on the effect.

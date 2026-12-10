@@ -77,14 +77,19 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Skip to content | 1 | Jumps to `main` | — | — |
 | Brand link | 2 | Scroll to top | — | — |
 | Nav tabs | 3–6 | Glide to section, focus its heading | — | — |
-| Theme toggle | 7 | Switch theme, announce it | — | — |
-| New goal | 8 | Open drawer on New goal | — | — |
+| Unassigned pill | 7 from md; below md in the hero, after the total | Open "Give it a job", focus its first option | Close, refocus the pill | — |
+| "Give it a job" options | in its dialog, one per unfunded goal | Assign the whole amount, announce it, close, refocus the pill | Close, refocus the pill | — |
+| Theme toggle | 8 | Switch theme, announce it | — | — |
+| New goal | 9 | Open drawer on New goal | — | — |
 | Pause live figures | in hero | Pause or resume tickers, pulse, shimmer | — | — |
 | Projection chart | in hero | — | Hide tooltip | ←/→ markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | — | — |
 | Quick-fund | per card | Deposit; toast with Undo | — | — |
 | Card menu | per card | Open popover, focus first item | Close, refocus trigger | ↑/↓ items |
-| Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End |
+| Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End; at the limit →/↑/PageUp/End open the rebalance tradeoff |
+| Pull from another goal | in drawer, under a slider at its limit | Open the rebalance tradeoff, focus "Pull" | — | — |
+| Rebalance tradeoff: Pull from, Pull, Not now | in drawer, under its slider | Pull moves the allocation and announces it; Not now closes | Close, refocus the slider | Pull from: ↑/↓ donors |
+| Auto-sweep switch | Monthly pacing card, Overview | Switch the sweep on or off | — | — |
 | Routing canvas Restore, −, + | Cashflow canvas, before the ledger | Restore the opening buffer, or step Rs 1,000 | — | — |
 | Discretionary buffer and Goal pool pills | Cashflow canvas, each between its − and + | Announce on key release | — | ←/→ Rs 1,000, Shift or PageUp/PageDown Rs 10,000, Home/End |
 | Filters | ledger | Select filter | — | — |

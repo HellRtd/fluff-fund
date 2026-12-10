@@ -12,8 +12,10 @@ import {
   surplusCents,
   trimAllocations,
 } from '../lib/finance';
+import { formatDate } from '../lib/dates';
 import { formatMoney, type Cents } from '../lib/money';
 import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
+import { tradeoffDonors } from '../lib/tradeoff';
 import { createSeedState } from '../lib/seed';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
@@ -43,6 +45,11 @@ export interface AppStore {
   /** Clamps to Rs 0 and the promised allocations on the Rs 1,000 grid; returns the applied value. */
   setDiscretionaryBudget(cents: Cents): Cents;
   restoreAllocations(snapshot: Record<string, Cents>): void;
+  /** Adds the exact unassigned cash (the positive leftover) to the goal's allocation, off the Rs 1,000 grid. */
+  assignUnassigned(goalId: string): void;
+  /** Moves `pullCents` a month from a donor to the goal. No snap; ignored unless the donor has that much. */
+  rebalance(goalId: string, donorId: string, pullCents: Cents): void;
+  setAutoSweep(on: boolean): void;
   addGoal(input: NewGoalInput): string | null;
   deleteGoal(id: string): void;
   markPurchased(id: string): void;
@@ -99,6 +106,12 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
     const commit = (data: AppState) => set({ data: settle(data) });
     const commitWithToast = (data: AppState, text: string, undo: AppState) =>
       set((s) => ({ data: settle(data), ...toastPatch(s, text, undo) }));
+    // Allocation moves are undone in the drawer, so these announce without a toast (spec §11.3).
+    const commitAndAnnounce = (data: AppState, text: (next: AppState) => string) =>
+      set((s) => {
+        const next = settle(data);
+        return { data: next, ui: { ...s.ui, announcement: text(next), announcementId: s.ui.announcementId + 1 } };
+      });
 
     return {
       data: settle(initial),
@@ -151,6 +164,43 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
             return cents === undefined ? g : { ...g, allocationCents: cents };
           }),
         });
+      },
+
+      assignUnassigned(goalId) {
+        const d = get().data;
+        const goal = d.goals.find((g) => g.id === goalId);
+        if (!goal || goal.savedCents >= goal.targetCents) return;
+        const cents = Math.max(0, computeModel(d, new Date()).leftoverCents);
+        if (cents <= 0) return;
+        commitAndAnnounce(
+          { ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: g.allocationCents + cents } : g)) },
+          () => `${formatMoney(cents)} a month assigned to ${goal.shortName}.`,
+        );
+      },
+
+      rebalance(goalId, donorId, pullCents) {
+        const d = get().data;
+        const goal = d.goals.find((g) => g.id === goalId);
+        const donor = d.goals.find((g) => g.id === donorId);
+        if (!goal || !donor || goal.savedCents >= goal.targetCents) return;
+        if (!tradeoffDonors(d, goalId).includes(donorId)) return;
+        if (!Number.isSafeInteger(pullCents) || pullCents <= 0 || pullCents > donor.allocationCents) return;
+        const moved = (g: Goal) =>
+          g.id === goalId
+            ? { ...g, allocationCents: g.allocationCents + pullCents }
+            : g.id === donorId
+              ? { ...g, allocationCents: g.allocationCents - pullCents }
+              : g;
+        commitAndAnnounce({ ...d, goals: d.goals.map(moved) }, (next) => {
+          const eta = computeModel(next, new Date()).goals.find((g) => g.goal.id === goalId)?.etaDate;
+          const when = eta ? `now ${formatDate(eta)}` : 'has no date yet';
+          return `Moved ${formatMoney(pullCents)} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`;
+        });
+      },
+
+      setAutoSweep(on) {
+        const d = get().data;
+        if (d.autoSweep !== on) commit({ ...d, autoSweep: on });
       },
 
       addGoal(input) {

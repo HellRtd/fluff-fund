@@ -9,7 +9,9 @@
 // or nav pill; nav anchors land the section title below the header), then the Task 9 pass: reflow and clipping at
 // 320, 390, 768, 1440 px and 400% zoom, the film grain and card spotlight, a keyboard walkthrough of the audit's
 // Keyboard Navigation table, and the contrast table (scripts/contrast.mjs). Task 10: the routing canvas (figures, keys,
-// drag, linked pills, persistence, paused and reduced-motion pulses, reflow at 320 to 1440 px). Exits 1 on any error or violation.
+// drag, linked pills, persistence, paused and reduced-motion pulses, reflow at 320 to 1440 px). Task 11: the Unassigned pill
+// (one copy per width, ring, pulse, dialog, assign), the drawer's rebalance tradeoff, monthly pacing and the rollover segment.
+// Exits 1 on any error or violation.
 // Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -1232,18 +1234,18 @@ async function keyboardPass(browser, theme) {
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     const order = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       await page.keyboard.press('Tab');
       order.push(await activeName(page));
     }
-    // Stops 1 to 8 as numbered in the audit table.
+    // Stops 1 to 9 as numbered in the audit table.
     const brand = /^Fluff Fund/.test(order[1] ?? '');
     const navOk = order.slice(2, 6).join('|') === 'Overview|Purchase Targets|Cashflow|Vaults';
     row(
-      order[0] === 'Skip to content' && brand && navOk && /^Switch to/.test(order[6] ?? '') && order[7] === 'New goal',
-      `Tab stops 1 skip, 2 brand, 3-6 nav, 7 theme toggle, 8 New goal (${order.map((n, i) => `${i + 1} ${n.slice(0, 14)}`).join(', ')})`,
+      order[0] === 'Skip to content' && brand && navOk && /^Unassigned/.test(order[6] ?? '') && /^Switch to/.test(order[7] ?? '') && order[8] === 'New goal',
+      `Tab stops 1 skip, 2 brand, 3-6 nav, 7 Unassigned, 8 theme toggle, 9 New goal (${order.map((n, i) => `${i + 1} ${n.slice(0, 14)}`).join(', ')})`,
     );
-    // Tab order so far: skip, brand link, 4 nav links, toggle, New goal (the table counts the nav as 2 to 5).
+    // Tab order so far: skip, brand link, 4 nav links, Unassigned pill, toggle, New goal.
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     await tabTo(page, /^Vaults$/, 'the Vaults nav link');
@@ -1472,9 +1474,10 @@ async function keyboardPass(browser, theme) {
 const SEED_DAY = new Date('2026-12-10T06:30:00Z');
 
 async function routingPage(browser, theme, viewport, options = {}) {
-  const { context, page } = await freshPage(browser, theme, viewport, options);
-  // setFixedTime would freeze Date.now, and with it GSAP's ticker; install + resume lets time flow from SEED_DAY.
-  await context.clock.install({ time: SEED_DAY });
+  const { time = SEED_DAY, ...rest } = options;
+  const { context, page } = await freshPage(browser, theme, viewport, rest);
+  // setFixedTime would freeze Date.now, and with it GSAP's ticker; install + resume lets time flow from `time`.
+  await context.clock.install({ time });
   await context.clock.resume();
   await page.goto(url, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
@@ -1647,14 +1650,299 @@ async function routingPass(browser, theme) {
   }
 }
 
+// ---- Task 11: Unassigned pill, rebalance tradeoff, monthly pacing ----
+
+const PILL = /^Unassigned/;
+/** The --accent colour as computed, to find it in a box-shadow. */
+const accentRgb = (page) =>
+  page.evaluate(() => {
+    const s = document.createElement('span');
+    s.style.color = 'var(--accent)';
+    document.body.append(s);
+    const c = getComputedStyle(s).color;
+    s.remove();
+    return c;
+  });
+const pillState = (pill) =>
+  pill.evaluate((el) => ({
+    text: [...el.querySelectorAll('.sr-only')].map((n) => n.textContent).join('').replace(/\u00a0/g, ' '),
+    shadow: getComputedStyle(el).boxShadow,
+    pulse: getComputedStyle(el, '::after').animationName,
+    pulseDisplay: getComputedStyle(el, '::after').display,
+  }));
+
+async function unassignedPass(browser, theme) {
+  const say = async (page) => norm(await page.locator('[role="status"]').first().textContent());
+
+  // Header copy at 1440: figure, ring, pulse; the dialog; assigning to Tokyo.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    const pill = page.getByRole('button', { name: PILL });
+    const accent = await accentRgb(page);
+    const s = await pillState(pill);
+    const inHeader = await pill.evaluate((el) => Boolean(el.closest('header')));
+    console.log(`  unassigned ${theme}: "${s.text}", header ${inHeader}, ring ${s.shadow.includes(accent)}, pulse ${s.pulse}`);
+    if (s.text !== 'Rs 30,821 a month') fail(`unassigned ${theme}: pill reads "${s.text}", expected Rs 30,821`);
+    if (!inHeader) fail(`unassigned ${theme}: at 1440 the pill is not in the header`);
+    if (!s.shadow.includes(accent)) fail(`unassigned ${theme}: no accent ring (${s.shadow})`);
+    if (s.pulse !== 'unassigned-pulse') fail(`unassigned ${theme}: pulse animation "${s.pulse}"`);
+    await page.locator('header').screenshot({ path: path.join(outDir, `t11-header-1440-${theme}.png`) });
+
+    await pill.click();
+    await page.waitForTimeout(600);
+    const dialog = page.getByRole('dialog', { name: 'Give it a job' });
+    const line = norm(await dialog.locator('p').first().textContent());
+    const tokyo = dialog.getByRole('button', { name: /^Tokyo,/ });
+    const tokyoText = norm(await tokyo.textContent());
+    const firstFocused = await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+    console.log(`  unassigned ${theme}: "${line}" / "${tokyoText}"`);
+    if (line !== 'Rs 30,821 a month has no job. It goes to Leica Q3 until you assign it.') fail(`unassigned ${theme}: dialog line "${line}"`);
+    if (tokyoText !== 'Tokyo, 158 days sooner. Leica Q3 55 days later.') fail(`unassigned ${theme}: Tokyo option "${tokyoText}"`);
+    if (!firstFocused) fail(`unassigned ${theme}: focus did not move into the dialog`);
+    const leicaText = norm(await dialog.getByRole('button', { name: /^Leica Q3,/ }).textContent());
+    if (leicaText !== 'Leica Q3, same date. Locks it in.') fail(`unassigned ${theme}: Leica option "${leicaText}"`);
+    await page.screenshot({ path: path.join(outDir, `t11-dialog-1440-${theme}.png`), clip: { x: 560, y: 0, width: 880, height: 620 } });
+    await runAxe(page, `${theme} 1440 Give it a job`);
+
+    // Esc closes and refocuses the pill.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    const escOk = (await dialog.count()) === 0 && PILL.test(await activeName(page));
+    if (!escOk) fail(`unassigned ${theme}: Esc did not close the dialog and refocus the pill`);
+
+    await pill.click();
+    await page.waitForTimeout(500);
+    await tokyo.press('Enter');
+    await page.waitForTimeout(900);
+    const after = await pillState(pill);
+    const focusBack = PILL.test(await activeName(page));
+    const said = await say(page);
+    console.log(`  unassigned ${theme}: after Tokyo "${after.text}", focus on pill ${focusBack}, said "${said}"`);
+    if (after.text !== 'Rs 0, all assigned') fail(`unassigned ${theme}: after assigning the pill reads "${after.text}"`);
+    if (after.shadow.includes(accent)) fail(`unassigned ${theme}: the ring stays at Rs 0`);
+    if (!focusBack) fail(`unassigned ${theme}: focus did not return to the pill`);
+    if (said !== 'Rs 30,821 a month assigned to Tokyo.') fail(`unassigned ${theme}: announcement "${said}"`);
+    if ((await page.locator('[role="dialog"]').count()) !== 0) fail(`unassigned ${theme}: the dialog stayed open`);
+    await context.close();
+  }
+
+  // Below md the hero copy is the one shown; exactly one pill in the accessibility tree at every width.
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    const { context, page } = await routingPage(browser, theme, { width, height: 900 });
+    const label = `${theme} ${width}px`;
+    const count = await page.getByRole('button', { name: PILL }).count();
+    const where = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-unassigned]')].map((el) => `${el.dataset.unassigned}:${getComputedStyle(el.parentElement.parentElement).display}`).join(' '),
+    );
+    console.log(`  unassigned ${label}: ${count} in the tree (${where})`);
+    if (count !== 1) fail(`unassigned ${label}: ${count} pills in the accessibility tree`);
+    if (width < 768 && !/hero:block/.test(where)) fail(`unassigned ${label}: hero copy hidden (${where})`);
+    if (width < 768 && !/header:none/.test(where)) fail(`unassigned ${label}: header copy not display: none (${where})`);
+    if (width >= 768 && !(/header:block/.test(where) && /hero:none/.test(where))) fail(`unassigned ${label}: wrong copy shown (${where})`);
+    await checkReflow(page, `${label} unassigned`);
+    const header = await page.locator('header').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    if (header[0] > header[1]) fail(`unassigned ${label}: header content overflows (${header.join(' > ')})`);
+    if (width === 375) {
+      const pill = page.getByRole('button', { name: PILL });
+      await pill.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(outDir, `t11-pill-375-${theme}.png`) });
+      await pill.click();
+      await page.waitForTimeout(600);
+      await checkReflow(page, `${label} dialog open`);
+      await page.screenshot({ path: path.join(outDir, `t11-dialog-375-${theme}.png`) });
+      await runAxe(page, `${theme} 375 Give it a job`);
+    }
+    await context.close();
+  }
+
+  // Pause live figures and reduced motion stop the pulse; the static ring stays.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    const pill = page.getByRole('button', { name: PILL });
+    const accent = await accentRgb(page);
+    await page.getByRole('button', { name: 'Pause live figures' }).click();
+    await page.waitForTimeout(300);
+    const paused = await pillState(pill);
+    await context.close();
+    const rm = await routingPage(browser, theme, { width: 1440, height: 900 }, { reducedMotion: 'reduce' });
+    const reduced = await pillState(rm.page.getByRole('button', { name: PILL }));
+    await rm.context.close();
+    console.log(`  unassigned ${theme}: paused pulse ${paused.pulse}/${paused.pulseDisplay}, reduced ${reduced.pulse}/${reduced.pulseDisplay}`);
+    if (paused.pulse !== 'none' || paused.pulseDisplay !== 'none') fail(`unassigned ${theme}: pulse runs while paused`);
+    if (reduced.pulse !== 'none' || reduced.pulseDisplay !== 'none') fail(`unassigned ${theme}: pulse runs under reduced motion`);
+    if (!paused.shadow.includes(accent) || !reduced.shadow.includes(accent)) fail(`unassigned ${theme}: static ring missing when the pulse stops`);
+  }
+}
+
+async function tradeoffPass(browser, theme) {
+  for (const width of [1440, 375]) {
+    const { context, page } = await routingPage(browser, theme, { width, height: 900 });
+    const label = `${theme} ${width}px`;
+    await page.getByRole('button', { name: 'More options for Leica Q3 Camera' }).click();
+    await page.waitForTimeout(300);
+    await page.getByRole('menuitem', { name: 'Adjust allocation' }).click();
+    await page.waitForTimeout(1300);
+    const dialog = page.getByRole('dialog');
+    const slider = dialog.getByRole('slider', { name: 'Leica Q3 Camera' });
+    await slider.focus();
+    await page.keyboard.press('End');
+    await page.waitForTimeout(300);
+    const atMax = Number(await slider.getAttribute('aria-valuenow'));
+    const leicaLink = () => dialog.getByRole('button', { name: 'Pull from another goal into Leica Q3' });
+    const link = await leicaLink().count();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(600);
+    const group = dialog.getByRole('group', { name: 'Rebalance tradeoff' });
+    const text = norm((await group.count()) ? await group.locator('p').first().textContent() : '');
+    const focused = await activeName(page);
+    console.log(`  tradeoff ${label}: End ${atMax}, link ${link}, "${text}", focus "${focused.slice(0, 40)}"`);
+    if (atMax !== 7000000) fail(`tradeoff ${label}: End gave ${atMax}, expected 7000000`);
+    if (link !== 1) fail(`tradeoff ${label}: "Pull from another goal" missing under Leica at its limit`);
+    if (text !== 'Pull Rs 25,000 from Reserve (+261 days) to hit Leica Q3 19 days sooner.') fail(`tradeoff ${label}: group reads "${text}"`);
+    if (!/^Pull Rs 25,000/.test(focused)) fail(`tradeoff ${label}: focus on "${focused}", expected "Pull Rs 25,000"`);
+    const row = dialog.locator('li[data-goal="leica"]');
+    await row.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(outDir, `t11-tradeoff-${width}-${theme}.png`) });
+    await runAxe(page, `${label} drawer with the tradeoff`);
+
+    // The donor select changes the plan: OP-1 is capped and paused.
+    if (width === 1440) {
+      await group.getByLabel('Pull from').selectOption('op1');
+      await page.waitForTimeout(300);
+      const op1 = norm(await group.locator('p').first().textContent());
+      if (!/^Pull Rs 18,000 from OP-1 \(pauses OP-1\) to hit Leica Q3 \d+ days sooner\.$/.test(op1)) fail(`tradeoff ${label}: OP-1 plan "${op1}"`);
+      await group.getByLabel('Pull from').selectOption('reserve');
+      await group.getByRole('button', { name: /^Pull Rs 25,000/ }).focus();
+    }
+
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    const said = norm(await page.locator('[role="status"]').first().textContent());
+    const card = norm(await page.locator('#targets article[aria-labelledby="goal-leica-title"]').textContent());
+    const rowEta = norm(await row.textContent());
+    const back = await slider.evaluate((el) => el === document.activeElement);
+    const reserve = Number(await dialog.getByRole('slider', { name: 'Emergency Liquidity Reserve' }).getAttribute('aria-valuenow'));
+    console.log(`  tradeoff ${label}: said "${said}", card 1 Feb 2027 ${card.includes('1 Feb 2027')}, reserve ${reserve}, focus on slider ${back}`);
+    if (said !== 'Moved Rs 25,000 a month from Reserve to Leica Q3. Leica Q3 now 1 Feb 2027.') fail(`tradeoff ${label}: announcement "${said}"`);
+    if (!card.includes('1 Feb 2027') || !rowEta.includes('1 Feb 2027')) fail(`tradeoff ${label}: the Leica ETA does not read 1 Feb 2027`);
+    if (reserve !== 3500000) fail(`tradeoff ${label}: Reserve at ${reserve}, expected 3500000`);
+    if (!back) fail(`tradeoff ${label}: focus did not return to the Leica slider after confirming`);
+    if ((await page.getByRole('button', { name: 'Undo', exact: true }).count()) !== 0) fail(`tradeoff ${label}: a toast with Undo appeared`);
+
+    // A second opening: the link button, then Esc returns focus to the slider and the drawer stays open.
+    await leicaLink().click();
+    await page.waitForTimeout(500);
+    const reopened = (await group.count()) === 1 && /^Pull Rs/.test(await activeName(page));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    const escBack = await slider.evaluate((el) => el === document.activeElement);
+    const stillOpen = (await dialog.count()) === 1 && (await group.count()) === 0;
+    console.log(`  tradeoff ${label}: reopened ${reopened}, Esc to slider ${escBack}, drawer open ${stillOpen}`);
+    if (!reopened || !escBack || !stillOpen) fail(`tradeoff ${label}: second opening and Esc (${reopened}, ${escBack}, ${stillOpen})`);
+    // "Not now" also returns focus.
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(400);
+    await group.getByRole('button', { name: 'Not now' }).click();
+    await page.waitForTimeout(400);
+    if (!(await slider.evaluate((el) => el === document.activeElement))) fail(`tradeoff ${label}: "Not now" did not return focus to the slider`);
+    await checkReflow(page, `${label} drawer tradeoff`);
+    await context.close();
+  }
+
+  // Drag past the limit opens it too.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'More options for Leica Q3 Camera' }).click();
+    await page.waitForTimeout(300);
+    await page.getByRole('menuitem', { name: 'Adjust allocation' }).click();
+    await page.waitForTimeout(1300);
+    const dialog = page.getByRole('dialog');
+    const slider = dialog.getByRole('slider', { name: 'Leica Q3 Camera' });
+    const track = dialog.locator('li[data-goal="leica"] [data-track]');
+    const box = await track.boundingBox();
+    const thumb = await slider.boundingBox();
+    await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 4, thumb.y + thumb.height / 2, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    const opened = await dialog.getByRole('group', { name: 'Rebalance tradeoff' }).count();
+    console.log(`  tradeoff ${theme}: drag past the limit opens the group ${opened === 1}`);
+    if (opened !== 1) fail(`tradeoff ${theme}: a drag past the limit did not open the tradeoff`);
+    await context.close();
+  }
+}
+
+async function pacingPass(browser, theme) {
+  // Seed day: over pace.
+  for (const width of [1440, 375]) {
+    const { context, page } = await routingPage(browser, theme, { width, height: 900 });
+    const card = page.locator('h3', { hasText: 'Monthly pacing' }).locator('xpath=ancestor::div[contains(@class,"spotlight")][1]');
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1500);
+    const status = norm(await card.locator('[data-pace]').textContent());
+    const svg = await card.getByRole('img').getAttribute('aria-label');
+    const risen = await card.evaluate((el) => getComputedStyle(el.closest('[data-rise]')).opacity);
+    console.log(`  pacing ${theme} ${width}px: "${status}", "${svg}", wrapper opacity ${risen}`);
+    if (status !== 'Rs 30,805 over pace') fail(`pacing ${theme}: status "${status}"`);
+    if (norm(svg ?? '') !== 'Rs 61,450 spent of Rs 95,000 by day 10 of 31. Rs 30,805 over pace.') fail(`pacing ${theme}: chart label "${svg}"`);
+    if (risen !== '1') fail(`pacing ${theme}: the card's wrapper is at opacity ${risen}`);
+    await card.screenshot({ path: path.join(outDir, `t11-pacing-${width}-${theme}.png`) });
+    await checkReflow(page, `${theme} ${width}px pacing`);
+    if (width === 1440) await runAxe(page, `${theme} 1440 pacing`);
+    await context.close();
+  }
+
+  // A fresh seed on 1 Dec: a rollover above Rs 0; the switch puts a dashed segment on the Leica bar.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 }, { time: new Date(2026, 11, 1, 12) });
+    const card = page.locator('h3', { hasText: 'Monthly pacing' }).locator('xpath=ancestor::div[contains(@class,"spotlight")][1]');
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1200);
+    const status = norm(await card.locator('[data-pace]').textContent());
+    const sw = card.getByRole('switch', { name: 'Auto-sweep unspent buffer' });
+    const before = await page.locator('#targets [data-rollover]').count();
+    await sw.click();
+    await page.waitForTimeout(500);
+    const checked = await sw.getAttribute('aria-checked');
+    const note = norm(await card.locator('[data-sweep-note]').textContent());
+    const amount = Number((note.match(/Rs ([\d,]+)/)?.[1] ?? '0').replace(/,/g, ''));
+    const bar = page.locator('#targets article[aria-labelledby="goal-leica-title"] [data-rollover]');
+    await bar.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(800);
+    const seg = (await bar.count())
+      ? await bar.evaluate((el) => ({ w: el.getBoundingClientRect().width, style: getComputedStyle(el).borderTopStyle }))
+      : null;
+    const sr = await page.locator('#targets article[aria-labelledby="goal-leica-title"] .sr-only').filter({ hasText: /^Projected rollover boost Rs/ }).count();
+    console.log(`  pacing ${theme} 1 Dec: "${status}", switch ${checked}, "${note}", segment ${JSON.stringify(seg)}, sr ${sr}`);
+    if (!/under pace$/.test(status)) fail(`pacing ${theme} 1 Dec: status "${status}"`);
+    if (before !== 0) fail(`pacing ${theme} 1 Dec: a rollover segment shows before the switch is on`);
+    if (checked !== 'true') fail(`pacing ${theme} 1 Dec: switch aria-checked ${checked}`);
+    if (!(amount > 0) || !/^Projected rollover boost Rs [\d,]+ to Leica Q3$/.test(note)) fail(`pacing ${theme} 1 Dec: note "${note}"`);
+    if (!seg || seg.w < 6 || seg.style !== 'dashed') fail(`pacing ${theme} 1 Dec: rollover segment ${JSON.stringify(seg)}`);
+    if (sr !== 1) fail(`pacing ${theme} 1 Dec: no hidden "Projected rollover boost" text`);
+    await page.locator('#targets article[aria-labelledby="goal-leica-title"]').screenshot({ path: path.join(outDir, `t11-rollover-card-${theme}.png`) });
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: path.join(outDir, `t11-pacing-1dec-${theme}.png`) });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(SETTLE_MS);
+    const kept = await page.getByRole('switch', { name: 'Auto-sweep unspent buffer' }).getAttribute('aria-checked');
+    if (kept !== 'true') fail(`pacing ${theme} 1 Dec: auto-sweep did not persist (${kept})`);
+    await context.close();
+  }
+}
+
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
+// SHOOT_T11=1 runs only the Task 11 groups.
+const T11_ONLY = process.env.SHOOT_T11 === '1';
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
     console.log(`theme ${theme}`);
 
-    if (!FINAL_ONLY) {
+    if (!FINAL_ONLY && !T11_ONLY) {
       const desk = await openPage(browser, theme, { width: 1440, height: 900 });
       await desk.page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}.png`), fullPage: true });
       await runAxe(desk.page, `${theme} 1440`);
@@ -1699,10 +1987,15 @@ try {
 
     }
 
-    await responsivePass(browser, theme);
-    await effectsPass(browser, theme);
-    await keyboardPass(browser, theme);
-    await routingPass(browser, theme);
+    if (!T11_ONLY) {
+      await responsivePass(browser, theme);
+      await effectsPass(browser, theme);
+      await keyboardPass(browser, theme);
+      await routingPass(browser, theme);
+    }
+    await unassignedPass(browser, theme);
+    await tradeoffPass(browser, theme);
+    await pacingPass(browser, theme);
   }
   console.log('contrast table against src/index.css');
   if (checkContrast()) fail('contrast: a pair is under its required ratio');

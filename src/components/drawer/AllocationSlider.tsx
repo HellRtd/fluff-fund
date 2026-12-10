@@ -16,6 +16,8 @@ interface AllocationSliderProps {
   id?: string;
   describedBy?: string;
   invalid?: boolean;
+  /** At the limit, the person tried to go higher: a drag or tap past it, or ArrowRight/ArrowUp/PageUp/End there. */
+  onPastLimit?(): void;
 }
 
 const STEP = ALLOCATION_STEP_CENTS;
@@ -26,6 +28,8 @@ const RESISTANCE = 0.3;
 const FLASH_MS = 180;
 /** A tick flashes at most three times a second. */
 const FLASH_GAP_MS = 340;
+/** A pointer this far past the limit counts as an attempt to go higher. */
+const PAST_PX = 6;
 /** A touch on the track moves under this many px to count as a tap. */
 const SLOP_PX = 8;
 const HATCH = 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 55%, transparent) 0 2px, transparent 2px 6px)';
@@ -57,7 +61,7 @@ function Tick({ left, flash }: { left: number; flash: number }) {
  * Grabbing the thumb keeps the value; dragging it adds the pointer's travel.
  * Values snap to Rs 1,000 and never pass `limitCents`; a drag past it stretches the thumb up to 14 px, then springs back.
  */
-export function AllocationSlider({ label, valueCents, maxCents, limitCents, onChange, id, describedBy, invalid }: AllocationSliderProps) {
+export function AllocationSlider({ label, valueCents, maxCents, limitCents, onChange, id, describedBy, invalid, onPastLimit }: AllocationSliderProps) {
   const labelId = useId();
   const rail = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
@@ -67,6 +71,8 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
   const pending = useRef<{ id: number; x: number; y: number } | null>(null);
   /** Pointer x minus thumb centre at the start of a thumb drag; 0 for a track drag. */
   const grab = useRef(0);
+  /** The pointer went past the limit during this press; reported on release. */
+  const pushedPast = useRef(false);
 
   const limit = Math.max(0, Math.floor(Math.min(limitCents, maxCents) / STEP) * STEP);
   const value = Math.min(limit, Math.max(0, valueCents));
@@ -107,7 +113,14 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
     commit(ratio * maxCents);
     const limitX = r.left + (limitPct / 100) * r.width;
+    if (clientX > limitX + PAST_PX) pushedPast.current = true;
     over.set(clientX > limitX ? Math.min(OVERSHOOT_PX, (clientX - limitX) * RESISTANCE) : 0);
+  };
+
+  const reportPast = () => {
+    if (!pushedPast.current) return;
+    pushedPast.current = false;
+    onPastLimit?.();
   };
 
   const settle = () => {
@@ -119,12 +132,14 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     if (!dragging.current) return;
     dragging.current = false;
     settle();
+    reportPast();
   };
 
   // A track drag sets the value under the pointer at once. A thumb drag changes nothing until the pointer moves,
   // then follows the pointer's travel from where it grabbed the thumb.
   const beginDrag = (el: HTMLDivElement, pointerId: number, clientX: number, onThumb: boolean) => {
     thumb.current?.focus({ preventScroll: true });
+    pushedPast.current = false;
     el.setPointerCapture(pointerId);
     dragging.current = true;
     const r = rail.current?.getBoundingClientRect();
@@ -167,8 +182,10 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
       pending.current = null;
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) <= SLOP_PX) {
         thumb.current?.focus({ preventScroll: true });
+        pushedPast.current = false;
         fromPointer(p.x);
         settle();
+        reportPast();
       }
       return;
     }
@@ -195,6 +212,10 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     const next = moves[e.key];
     if (next === undefined) return;
     e.preventDefault();
+    if (value >= limit && next >= limit && ['ArrowRight', 'ArrowUp', 'PageUp', 'End'].includes(e.key)) {
+      onPastLimit?.();
+      return;
+    }
     commit(next);
   };
 
