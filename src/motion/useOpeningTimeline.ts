@@ -17,9 +17,9 @@ const RISE_S = 0.8;
 const reveal = () => useOpening.getState().reveal();
 
 /**
- * DrawSVG measures a non-scaling stroke in a non-uniformly scaled SVG by the mean of its two
- * scales, which falls short on a wide chart, so the dash pattern would repeat near the end.
- * `pathLength` rescales dash units so DrawSVG's own measure spans the line as drawn on screen.
+ * The curve's stroke is non-scaling inside a non-uniformly scaled SVG, so its screen length is
+ * not its user length and DrawSVG's dash would stop short or repeat near the end. `pathLength`
+ * rescales dash units so DrawSVG's measure spans the line as drawn on screen.
  */
 function fitDashToScreen(path: SVGPathElement) {
   const m = path.getScreenCTM();
@@ -36,8 +36,10 @@ function fitDashToScreen(path: SVGPathElement) {
     px = x;
     py = y;
   }
-  const measured = (user * (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d))) / 2;
-  if (screen > 0) path.setAttribute('pathLength', String((user * measured) / screen));
+  // DrawSVG dashes in user units (vector-effect is CSS, so it does not rescale). With a
+  // non-scaling stroke Chrome draws a dash of d as d * user / pathLength screen px, so this
+  // pathLength makes a dash of the full user length span the full screen length.
+  if (screen > 0) path.setAttribute('pathLength', String((user * user) / screen));
 }
 
 /**

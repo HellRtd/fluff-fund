@@ -71,7 +71,7 @@ export function HeroCard() {
 
   return (
     <section ref={section} id="overview" aria-labelledby="overview-title" className="pt-10 md:pt-14">
-      <h2 id="overview-title" tabIndex={-1} className="sr-only">
+      <h2 id="overview-title" tabIndex={-1} className="visually-hidden">
         Overview
       </h2>
       <Card radius="hero" className="px-5 pt-7 pb-6 md:px-10 md:pt-10 md:pb-8">

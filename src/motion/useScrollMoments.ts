@@ -3,6 +3,10 @@ import { gsap, MOTION_OK, ScrollTrigger, SplitText } from './gsap';
 import { openingRows } from './useOpeningTimeline';
 
 const RISE_S = 0.8;
+/** A row that takes focus before it has risen shows this fast, inside the 700 ms the focus check allows. */
+const FOCUS_RISE_S = 0.4;
+/** Layout changes (a goal added or deleted, a vault drawer opened) re-measure every trigger after this. */
+const REFRESH_DEBOUNCE_MS = 200;
 
 /** Titles rise line by line from masks; the section intro follows 0.1 s later. Plays once. */
 function titles() {
@@ -15,7 +19,8 @@ function titles() {
     gsap.set(split.masks, { marginBottom: '-0.2em' });
     const tl = gsap.timeline({
       defaults: { ease: 'fluff', duration: RISE_S },
-      scrollTrigger: { trigger: title, start: 'top 85%', once: true },
+      // clamp(): a start past the end of the page moves to the end, so it can still be reached.
+      scrollTrigger: { trigger: title, start: 'clamp(top 85%)', once: true },
       // Plain text again once risen, so later resizes rewrap natively.
       onComplete: () => split.revert(),
     });
@@ -25,18 +30,40 @@ function titles() {
   });
 }
 
-/** Goal rows and vault boxes rise a row at a time. Rows the opening played are skipped. */
-function rows() {
+/**
+ * Goal rows and vault boxes rise a row at a time. Rows the opening played are skipped. A row that
+ * takes keyboard focus first rises at once: some browsers scroll a Tab target only to the nearest
+ * edge, short of the trigger line. Returns the cleanup for its focus listeners.
+ */
+function rows(): () => void {
   const waiting = gsap.utils.toArray<HTMLElement>('[data-rise]').filter((el) => !openingRows.has(el));
   // Rows still below the trigger line wait offscreen-low and transparent, so none pops on entry.
   const below = waiting.filter((el) => el.getBoundingClientRect().top > window.innerHeight * 0.88);
   if (below.length) gsap.set(below, { y: 40, opacity: 0 });
-  ScrollTrigger.batch(waiting, {
-    start: 'top 88%',
+  const risen = new WeakSet<Element>();
+  const triggers = ScrollTrigger.batch(waiting, {
+    start: 'clamp(top 88%)',
     once: true,
-    onEnter: (els) =>
-      gsap.fromTo(els, { y: 40, opacity: 0 }, { y: 0, autoAlpha: 1, stagger: 0.06, duration: RISE_S, ease: 'fluff' }),
+    onEnter: (els) => {
+      const fresh = els.filter((el) => !risen.has(el));
+      fresh.forEach((el) => risen.add(el));
+      if (fresh.length) {
+        gsap.fromTo(fresh, { y: 40, opacity: 0 }, { y: 0, autoAlpha: 1, stagger: 0.06, duration: RISE_S, ease: 'fluff' });
+      }
+    },
   });
+  const listeners = waiting.map((el, i) => {
+    const onFocus = () => {
+      el.removeEventListener('focusin', onFocus);
+      triggers[i]?.kill();
+      risen.add(el);
+      // overwrite: a batch rise already under way on this row hands over to the faster one.
+      gsap.to(el, { y: 0, autoAlpha: 1, duration: FOCUS_RISE_S, ease: 'fluff', overwrite: true });
+    };
+    el.addEventListener('focusin', onFocus);
+    return () => el.removeEventListener('focusin', onFocus);
+  });
+  return () => listeners.forEach((off) => off());
 }
 
 /**
@@ -77,7 +104,7 @@ function seals() {
         autoAlpha: 1,
         duration: RISE_S,
         ease: 'back.out(2)',
-        scrollTrigger: { trigger: seal, start: 'top 85%', once: true },
+        scrollTrigger: { trigger: seal, start: 'clamp(top 85%)', once: true },
       },
     );
   });
@@ -117,19 +144,31 @@ export function useScrollMoments(ready: boolean) {
     const mm = gsap.matchMedia();
     mm.add(MOTION_OK, (ctx) => {
       let alive = true;
+      let stopRows = () => {};
+      let timer = 0;
+      // Triggers measure positions once; when the page grows or shrinks they are measured again.
+      const resized = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => ScrollTrigger.refresh(), REFRESH_DEBOUNCE_MS);
+      });
       void document.fonts.ready.then(() => {
         if (!alive) return;
         ctx.add(() => {
           titles();
-          rows();
+          stopRows = rows();
           pour();
           seals();
           footer();
         });
         ScrollTrigger.refresh();
+        const main = document.getElementById('main');
+        if (main) resized.observe(main);
       });
       return () => {
         alive = false;
+        resized.disconnect();
+        clearTimeout(timer);
+        stopRows();
       };
     });
     return () => mm.revert();

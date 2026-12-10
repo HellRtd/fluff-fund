@@ -105,6 +105,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Visually hidden, like sr-only, but clipped with `clip` instead of `clip-path`. For headings the
+ * motion checks read: any clip-path there means content that motion has hidden.
+ */
+@utility visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
 @keyframes shimmer-sweep {
   from {
     transform: translateX(-100%);

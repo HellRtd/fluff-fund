@@ -7,7 +7,7 @@ import { useSmoothScroll } from './SmoothScroll';
 const UNDER_CURTAIN = '#main, header, nav, footer';
 const WORDMARK_FONT = 'italic 400 64px "Instrument Serif"';
 /** The wordmark waits this long at most for its font, so letters never swap face mid-rise. */
-const FONT_WAIT_MS = 250;
+const FONT_WAIT_MS = 100;
 /** Spec §7: the whole intro takes at most 1.4 s; the curtain lift is its last 0.6 s. */
 const INTRO_S = 1.4;
 const LIFT_S = 0.6;
@@ -56,6 +56,7 @@ export function Intro({ onDone }: IntroProps) {
   }, [onDone]);
 
   useLayoutEffect(() => {
+    const mountedAt = performance.now();
     const page = [...document.querySelectorAll<HTMLElement>(UNDER_CURTAIN)];
     const wasInert = page.map((el) => el.inert);
     page.forEach((el) => {
@@ -112,6 +113,8 @@ export function Intro({ onDone }: IntroProps) {
         .catch(() => undefined)
         .then(() => {
           if (!alive || finished) return;
+          // The font wait comes out of the lift's delay, so the curtain is gone 1.4 s after mount.
+          const waited = (performance.now() - mountedAt) / 1000;
           ctx.add(() => {
             const split = SplitText.create(word.current, { type: 'chars', mask: 'chars', aria: 'none' });
             // Masks clip vertically only, so italic overhangs keep their tails.
@@ -125,7 +128,7 @@ export function Intro({ onDone }: IntroProps) {
                 curtain.current,
                 { clipPath: 'inset(0% 0% 0% 0%)' },
                 { clipPath: 'inset(0% 0% 100% 0%)', duration: LIFT_S },
-                INTRO_S - LIFT_S,
+                Math.max(0, INTRO_S - LIFT_S - waited),
               );
           });
         });

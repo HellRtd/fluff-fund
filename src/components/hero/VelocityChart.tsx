@@ -220,11 +220,12 @@ export function VelocityChart({ model }: { model: Model }) {
           />
           <motion.path
             data-anim="curve-line"
-            className="stroke-accent"
+            // vector-effect as CSS, not an attribute: DrawSVG then measures the plain user length
+            // (no non-uniform-scale warning) and the opening fits the dash to the screen itself.
+            className="stroke-accent [vector-effect:non-scaling-stroke]"
             fill="none"
             strokeWidth={2.2}
             strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
             initial={false}
             animate={{ d: line }}
             transition={springs.soft}

@@ -68,11 +68,17 @@ async function freshPage(browser, theme, viewport, options = {}) {
   return { context, page };
 }
 
-async function openPage(browser, theme, viewport, options = {}) {
+/** Loads and settles at the top without walking the page, so scroll reveals below are still waiting. */
+async function loadPage(browser, theme, viewport, options = {}) {
   const { context, page } = await freshPage(browser, theme, viewport, options);
   await page.goto(url, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
+  return { context, page };
+}
+
+async function openPage(browser, theme, viewport, options = {}) {
+  const { context, page } = await loadPage(browser, theme, viewport, options);
   // Walk down the page so first-view effects (progress fills) play, then return to the top.
   await page.evaluate(async () => {
     for (let y = 0; y < document.documentElement.scrollHeight; y += 400) {
@@ -672,7 +678,6 @@ async function reducedMotionPass(browser, theme) {
       const r = await page.evaluate(() => {
         const bad = [];
         for (const el of document.querySelectorAll('h2, [data-rise], [data-anim], [role="img"]')) {
-          if (el.classList.contains('sr-only')) continue; // visually hidden by design (the Overview h2)
           const cs = getComputedStyle(el);
           if (cs.opacity !== '1' || (cs.clipPath && cs.clipPath !== 'none') || cs.visibility === 'hidden') {
             const name = el.getAttribute('data-anim') ?? el.tagName.toLowerCase();
@@ -842,7 +847,8 @@ async function drawerWheelPass(browser, theme) {
 
 /** Tab through the whole page: each focused element is inside the viewport and clear of the header and nav pill. */
 async function focusPass(browser, theme, viewport) {
-  const { context, page } = await openPage(browser, theme, viewport);
+  // Not walked first: rows below are still waiting to rise when Tab reaches them.
+  const { context, page } = await loadPage(browser, theme, viewport);
   const label = `${theme} ${viewport.width}`;
   await page.evaluate(() => {
     window.scrollTo(0, 0);
@@ -851,6 +857,7 @@ async function focusPass(browser, theme, viewport) {
   await page.waitForTimeout(300);
   let stops = 0;
   let problems = 0;
+  let unrevealed = 0;
   for (let i = 0; i < 400; i++) {
     await page.keyboard.press('Tab');
     await page.waitForTimeout(40);
@@ -884,9 +891,53 @@ async function focusPass(browser, theme, viewport) {
       problems++;
       fail(`focus ${label}: "${f.name}" at ${f.rect} ${!f.inside ? 'outside the viewport' : f.underHeader ? 'under the header' : 'under the nav pill'}`);
     }
+    // Whatever rises around the focused element is fully shown within 700 ms of the Tab.
+    const shown = await page
+      .waitForFunction(
+        () => {
+          const a = document.activeElement?.closest('[data-rise], [data-anim]');
+          return !a || getComputedStyle(a).opacity === '1';
+        },
+        null,
+        { timeout: 700, polling: 'raf' },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!shown) {
+      unrevealed++;
+      fail(`focus ${label}: "${f.name}" sits in a wrapper below full opacity 700 ms after the Tab`);
+    }
   }
-  console.log(`  focus ${label}: ${stops} tab stops, ${problems} obscured or off screen`);
+  console.log(`  focus ${label}: ${stops} tab stops, ${problems} obscured or off screen, ${unrevealed} in unrevealed wrappers`);
   if (stops < 20) fail(`focus ${label}: only ${stops} tab stops reached`);
+  await context.close();
+}
+
+/** Deleting goals shrinks the page; rows and seals further down still show once scrolled to. */
+async function shrinkPass(browser, theme) {
+  const { context, page } = await loadPage(browser, theme, { width: 390, height: 844 });
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+  const before = await height();
+  for (const name of ['Leica Q3 Camera', 'Tokyo Sabbatical Fund', 'Emergency Liquidity Reserve', 'Herman Miller Embody']) {
+    await page.getByRole('button', { name: `More options for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Delete goal' }).click();
+    await page.getByRole('menuitem', { name: 'Confirm delete' }).click();
+    await page.waitForTimeout(700);
+  }
+  await page.waitForTimeout(800);
+  const after = await height();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(() => {
+    const all = [...document.querySelectorAll('[data-rise], [data-anim="seal"]')];
+    const dim = all.filter((el) => getComputedStyle(el).opacity !== '1');
+    return { count: all.length, dim: dim.map((el) => (el.textContent ?? '').trim().slice(0, 30)) };
+  });
+  console.log(`  shrink ${theme} 390: page ${before} -> ${after} px after 4 deletes; ${r.count} rows and seals, ${r.dim.length} below full opacity at the bottom`);
+  if (!(after < before)) fail(`shrink ${theme}: page did not shrink (${before} -> ${after})`);
+  for (const d of r.dim) fail(`shrink ${theme}: "${d}" left below full opacity`);
   await context.close();
 }
 
@@ -952,6 +1003,7 @@ try {
     await focusPass(browser, theme, { width: 1440, height: 900 });
     await focusPass(browser, theme, { width: 390, height: 844 });
     await anchorPass(browser, theme);
+    await shrinkPass(browser, theme);
   }
 } finally {
   await browser.close();
