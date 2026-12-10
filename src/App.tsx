@@ -1,5 +1,6 @@
 import { MotionConfig } from 'framer-motion';
 import { useEffect } from 'react';
+import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
@@ -55,6 +56,7 @@ export default function App() {
           </main>
           <Footer />
         </div>
+        <AllocatorDrawer />
       </SmoothScrollProvider>
     </MotionConfig>
   );

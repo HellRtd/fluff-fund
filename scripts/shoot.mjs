@@ -1,7 +1,9 @@
 // Usage: node scripts/shoot.mjs <outDir> [url=http://localhost:4173]
 // Screenshots both themes, runs axe (WCAG 2.2 AA tags), checks reflow at 320 and 390 px,
 // checks that the first Tab focuses the skip link, checks the goal grid layout (1440 and 390 px),
-// runs a quick-fund and Undo round trip against the header's Safe to spend, and exits 1 on any error or violation.
+// runs a quick-fund and Undo round trip against the header's Safe to spend, drives the allocator drawer
+// (focus trap, Esc, new goal, End key, wheel isolation, tap-to-set, Undo changes; bottom sheet over the nav pill at 390 px),
+// and exits 1 on any error or violation.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -161,6 +163,150 @@ async function menuPass(page, theme) {
   if (back !== 'More options for Tokyo Sabbatical Fund') fail(`Esc returned focus to "${back}"`);
 }
 
+const focusInDialog = (page) => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+
+async function drawerPass(page, theme) {
+  const newGoal = page.getByRole('button', { name: 'New goal', exact: true });
+  const dialog = page.getByRole('dialog');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+
+  // Opens on the New goal tab with focus in the first field.
+  await newGoal.click();
+  await page.waitForTimeout(900);
+  const visible = await dialog.isVisible();
+  const selected = visible ? await dialog.getByRole('tab', { name: 'New goal' }).getAttribute('aria-selected') : null;
+  const firstFocus = await page.evaluate(() => document.activeElement?.labels?.[0]?.textContent?.trim() ?? '');
+  console.log(`  drawer: visible ${visible}, New goal tab selected ${selected}, first focus "${firstFocus}"`);
+  if (!visible) fail('drawer: no dialog after New goal');
+  if (selected !== 'true') fail(`drawer: New goal tab aria-selected=${selected}`);
+  if (firstFocus !== 'Name') fail(`drawer: first focus on "${firstFocus}"`);
+  await page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}-drawer-new.png`) });
+  await runAxe(page, `${theme} 1440 drawer New goal`);
+
+  // Focus stays inside; Esc closes and refocuses the trigger.
+  let escaped = 0;
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab');
+    if (!(await focusInDialog(page))) escaped++;
+  }
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press('Shift+Tab');
+    if (!(await focusInDialog(page))) escaped++;
+  }
+  console.log(`  focus trap: 40 Tab presses, ${escaped} left the dialog`);
+  if (escaped) fail(`focus trap: ${escaped} presses left the dialog`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(900);
+  const closed = (await dialog.count()) === 0;
+  const back = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  console.log(`  Esc: closed ${closed}, focus on "${back}"`);
+  if (!closed) fail('Esc did not close the drawer');
+  if (back !== 'New goal') fail(`Esc returned focus to "${back}"`);
+
+  // A valid goal lands as a card and its heading takes focus in view.
+  await newGoal.click();
+  await page.waitForTimeout(900);
+  await dialog.getByLabel('Name', { exact: true }).fill('Fellow Ode');
+  await dialog.getByLabel('Target price', { exact: true }).fill('95000');
+  await dialog.getByRole('button', { name: 'Add goal' }).click();
+  await page.waitForTimeout(2200);
+  const cards = await page.getByRole('heading', { level: 3, name: 'Fellow Ode', exact: true }).count();
+  const f = await page.evaluate(() => {
+    const el = document.activeElement;
+    const r = el.getBoundingClientRect();
+    return { tag: el.tagName, text: el.textContent.trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight };
+  });
+  console.log(`  add goal: ${cards} card(s) "Fellow Ode", focus ${f.tag} "${f.text}" at y ${f.top}-${f.bottom} of ${f.vh}`);
+  if (cards !== 1) fail(`add goal: expected 1 "Fellow Ode" card, got ${cards}`);
+  if (f.tag !== 'H3' || f.text !== 'Fellow Ode') fail(`add goal: focus on ${f.tag} "${f.text}"`);
+  if (f.top < 0 || f.bottom > f.vh) fail('add goal: focused heading is off screen');
+
+  // "Adjust allocation" opens on Allocate surplus with Tokyo's slider focused; End goes to the limit.
+  await page.getByRole('button', { name: 'More options for Tokyo Sabbatical Fund' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('menuitem', { name: 'Adjust allocation' }).click();
+  await page.waitForTimeout(1300);
+  const allocSel = await dialog.getByRole('tab', { name: 'Allocate surplus' }).getAttribute('aria-selected');
+  const tokyo = dialog.getByRole('slider', { name: 'Tokyo Sabbatical Fund' });
+  const tokyoFocused = await tokyo.evaluate((el) => el === document.activeElement);
+  console.log(`  adjust allocation: Allocate tab selected ${allocSel}, Tokyo slider focused ${tokyoFocused}`);
+  if (allocSel !== 'true') fail('adjust allocation: Allocate surplus tab not selected');
+  if (!tokyoFocused) fail('adjust allocation: Tokyo slider not focused');
+  await tokyo.press('End');
+  await page.waitForTimeout(1200);
+  const [now, max] = await Promise.all([tokyo.getAttribute('aria-valuenow'), tokyo.getAttribute('aria-valuemax')]);
+  console.log(`  End on Tokyo: valuenow ${now}, valuemax ${max}, valuetext "${norm(await tokyo.getAttribute('aria-valuetext'))}"`);
+  if (now !== max) fail(`End: valuenow ${now} != valuemax ${max}`);
+  await page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}-drawer-allocate.png`) });
+  await runAxe(page, `${theme} 1440 drawer Allocate`);
+
+  // The wheel scrolls the drawer, never the page.
+  const scroller = dialog.locator('[data-lenis-prevent]');
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  const box = await scroller.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const read = () =>
+    scroller.evaluate((el) => ({ top: Math.round(el.scrollTop), room: el.scrollHeight - el.clientHeight, y: Math.round(window.scrollY) }));
+  const w0 = await read();
+  await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(700);
+  const w1 = await read();
+  console.log(`  wheel: drawer scrollTop ${w0.top} -> ${w1.top} (room ${w0.room}), page scrollY ${w0.y} -> ${w1.y}`);
+  if (w0.room <= 0) fail('wheel: drawer content does not overflow');
+  if (w1.top === w0.top) fail('wheel: drawer did not scroll');
+  if (w1.y !== w0.y) fail('wheel: page scrolled under the drawer');
+
+  // A tap a quarter along Tokyo's track sets the value; no drag.
+  const track = tokyo.locator('xpath=ancestor::*[@data-track]');
+  await track.scrollIntoViewIfNeeded();
+  const rail = await track.locator('[data-rail]').boundingBox();
+  const v0 = await tokyo.getAttribute('aria-valuenow');
+  await page.mouse.click(rail.x + rail.width * 0.25, rail.y + rail.height / 2);
+  await page.waitForTimeout(400);
+  const v1 = await tokyo.getAttribute('aria-valuenow');
+  console.log(`  tap at 25%: valuenow ${v0} -> ${v1}`);
+  if (v1 === v0) fail('tap on track did not change the value');
+
+  // Undo changes restores the opening allocations; Esc returns focus to the card's menu button.
+  await dialog.getByRole('button', { name: 'Undo changes' }).click();
+  await page.waitForTimeout(300);
+  const restored = await tokyo.getAttribute('aria-valuenow');
+  console.log(`  Undo changes: Tokyo valuenow ${restored}`);
+  if (restored !== '6500000') fail(`Undo changes left Tokyo at ${restored}`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(900);
+  const back2 = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  console.log(`  Esc after Adjust allocation: focus on "${back2}"`);
+  if (back2 !== 'More options for Tokyo Sabbatical Fund') fail(`Esc after Adjust allocation focused "${back2}"`);
+}
+
+async function drawerMobile(page, theme) {
+  const pill = page.locator('nav[aria-label="Sections"]:visible');
+  const pb = await pill.boundingBox();
+  const pillPoint = [pb.x + pb.width / 2, pb.y + pb.height / 2];
+  const topAt = ([x, y]) => {
+    const el = document.elementFromPoint(x, y);
+    return el?.closest('[role="dialog"]') ? 'dialog' : el?.closest('nav') ? 'nav' : (el?.tagName ?? 'none');
+  };
+  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.waitForTimeout(1000);
+  const over = await page.evaluate(topAt, pillPoint);
+  console.log(`  sheet ${theme} 390: top element over the nav pill is ${over}`);
+  if (over !== 'dialog') fail(`sheet ${theme} 390: ${over} sits over the nav pill`);
+  await page.screenshot({ path: path.join(outDir, `mobile-390-${theme}-drawer-new.png`) });
+  await runAxe(page, `${theme} 390 drawer New goal`);
+  await page.getByRole('tab', { name: 'Allocate surplus' }).click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(outDir, `mobile-390-${theme}-drawer-allocate.png`) });
+  await runAxe(page, `${theme} 390 drawer Allocate`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1000);
+  const after = await page.evaluate(topAt, pillPoint);
+  console.log(`  after close: top element at the nav pill is ${after}`);
+  if (after !== 'nav') fail(`after close: ${after} covers the nav pill`);
+}
+
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
@@ -177,6 +323,7 @@ try {
     if (first !== 'Skip to content') fail(`first Tab focused "${first}"`);
     await quickFundRoundTrip(desk.page, theme);
     await menuPass(desk.page, theme);
+    await drawerPass(desk.page, theme);
     await desk.context.close();
 
     const mobile = await openPage(browser, theme, { width: 390, height: 844 });
@@ -184,6 +331,7 @@ try {
     await runAxe(mobile.page, `${theme} 390`);
     await checkReflow(mobile.page, `${theme} 390px`);
     await checkGridMobile(mobile.page, `${theme} 390`);
+    await drawerMobile(mobile.page, theme);
     await mobile.context.close();
 
     const narrow = await openPage(browser, theme, { width: 320, height: 640 });

@@ -30,7 +30,7 @@ export function Odometer({ value, ariaLabel, className = '' }: OdometerProps) {
             // A mono comma has a full-width advance, so it keeps its own width there.
             return (
               <span key={key} className={`inline-block h-[1.05em] text-center ${ch === ',' ? 'w-[0.22em] in-[.font-mono]:w-auto' : ''}`}>
-                {ch}
+                {ch === ' ' ? '\u00a0' : ch}
               </span>
             );
           }
