@@ -7,6 +7,7 @@ import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
 import { GoalGrid } from './components/goals/GoalGrid';
+import { VaultWall } from './components/vaults/VaultWall';
 import { Announcer } from './components/ui/Announcer';
 import { SectionHeader } from './components/ui/SectionHeader';
 import { SkipLink } from './components/ui/SkipLink';
@@ -60,7 +61,7 @@ export default function App() {
                     <SurplusSplit />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-12 gap-6" />
+                  <VaultWall />
                 )}
               </section>
             ))}

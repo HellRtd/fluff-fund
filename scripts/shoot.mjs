@@ -202,6 +202,136 @@ async function cashflowPass(browser, theme) {
   await context.close();
 }
 
+const vaultCard = (page, name) => page.locator('#vaults [data-rise]').filter({ hasText: name });
+const tickerText = async (card) => norm(await card.locator('span[aria-hidden="true"].font-mono').textContent());
+
+async function vaultPass(browser, theme) {
+  // Fresh context: empty localStorage, so every group below starts from the seed.
+  const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
+  await page.locator('#vaults').scrollIntoViewIfNeeded();
+  const cards = await page.locator('#vaults [data-rise]').count();
+  console.log(`  vaults: ${cards} boxes`);
+  if (cards !== 4) fail(`expected 4 vault boxes, got ${cards}`);
+
+  // Ticker moves.
+  const mm = vaultCard(page, 'Money Market Fund');
+  const t1 = await tickerText(mm);
+  await page.waitForTimeout(1200);
+  const t2 = await tickerText(mm);
+  console.log(`  ticker: ${t1} -> ${t2}`);
+  if (t1 === t2 || !/^\+Rs [\d,]+\.\d{6}$/.test(t1)) fail(`ticker did not move or is malformed: "${t1}" "${t2}"`);
+
+  // Seal Money Market Fund.
+  await mm.getByRole('button', { name: /^Seal vault/ }).click();
+  await page.waitForTimeout(700);
+  const sealed = await safeToSpend(page);
+  console.log(`  seal Money Market Fund: Rs 480,000 -> ${sealed}`);
+  if (sealed !== 'Rs 405,000') fail(`safe to spend after seal: "${sealed}"`);
+  const said = norm(await page.locator('[role="status"]').first().textContent());
+  if (said !== 'Money Market Fund sealed. Safe to spend is now Rs 405,000.') fail(`seal announcement: "${said}"`);
+  const focusedAfterSeal = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (!/^Hold to break seal/.test(focusedAfterSeal ?? '')) fail(`focus after seal: "${focusedAfterSeal}"`);
+  await page.waitForTimeout(900);
+  await page.locator('#vaults').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(outDir, `vaults-1440-${theme}.png`) });
+
+  // Mouse: a short press opens the confirm, a 2.2 s hold breaks the seal.
+  const tb = vaultCard(page, 'Treasury Bill Ladder');
+  const hold = tb.getByRole('button', { name: /^Hold to break seal/ });
+  await hold.click();
+  const group = tb.getByRole('group', { name: 'Break the seal on Treasury Bill Ladder?' });
+  if ((await group.count()) !== 1) fail('short press did not open the confirm');
+  await page.screenshot({ path: path.join(outDir, `vaults-1440-${theme}-confirm.png`) });
+  await runAxe(page, `${theme} 1440 vault confirm`);
+  await page.keyboard.press('Escape');
+  const backTo = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (!/^Hold to break seal/.test(backTo ?? '')) fail(`focus after Esc: "${backTo}"`);
+  const box = await hold.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: path.join(outDir, `vaults-1440-${theme}-holding.png`) });
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  const afterHold = await safeToSpend(page);
+  const sealBack = await tb.getByRole('button', { name: /^Seal vault/ }).count();
+  console.log(`  hold Treasury Bill Ladder 2.2 s: ${afterHold}, Seal vault shown ${sealBack === 1}`);
+  if (afterHold !== 'Rs 805,000') fail(`safe to spend after hold: "${afterHold}"`);
+  if (sealBack !== 1) fail('Seal vault did not appear on Treasury Bill Ladder');
+
+  // An early release springs the ring back and does not break the seal.
+  await tb.getByRole('button', { name: /^Seal vault/ }).click();
+  await page.waitForTimeout(500);
+  const box2 = await hold.boundingBox();
+  await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.move(box2.x + box2.width / 2, box2.y - 80);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const still = await safeToSpend(page);
+  if (still !== 'Rs 405,000') fail(`pointer leaving mid-hold changed safe to spend: "${still}"`);
+  await runAxe(page, `${theme} 1440 vaults`);
+
+  // Pause live figures: the ticker stops.
+  const pause = page.getByRole('button', { name: 'Pause live figures' });
+  await pause.scrollIntoViewIfNeeded();
+  await pause.click();
+  await page.waitForTimeout(300);
+  const p1 = await tickerText(vaultCard(page, 'Everyday Buffer'));
+  await page.waitForTimeout(1200);
+  const p2 = await tickerText(vaultCard(page, 'Everyday Buffer'));
+  console.log(`  paused ticker: ${p1} -> ${p2}`);
+  if (p1 !== p2) fail(`ticker moved while paused: "${p1}" "${p2}"`);
+  await context.close();
+
+  // Keyboard on a fresh seed (R4): Enter opens the confirm, Break seal takes focus, Enter breaks.
+  const kb = await openPage(browser, theme, { width: 1440, height: 900 });
+  await kb.page.evaluate(() => localStorage.clear());
+  await kb.page.reload({ waitUntil: 'load' });
+  await kb.page.waitForTimeout(SETTLE_MS);
+  const kbStart = await safeToSpend(kb.page);
+  if (kbStart !== 'Rs 480,000') fail(`fresh seed safe to spend: "${kbStart}"`);
+  const kbHold = vaultCard(kb.page, 'Treasury Bill Ladder').getByRole('button', { name: /^Hold to break seal/ });
+  await kbHold.focus();
+  await kb.page.keyboard.press('Enter');
+  await kb.page.waitForTimeout(300);
+  const focused = await kb.page.evaluate(() => document.activeElement?.textContent?.trim());
+  console.log(`  keyboard: Enter on hold button, focus on "${focused}"`);
+  if (focused !== 'Break seal') fail(`focus after Enter: "${focused}"`);
+  if ((await safeToSpend(kb.page)) !== 'Rs 480,000') fail('Enter alone changed safe to spend');
+  await kb.page.keyboard.press('Tab');
+  await kb.page.keyboard.press('Enter');
+  await kb.page.waitForTimeout(150);
+  const kept = await kb.page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (!/^Hold to break seal/.test(kept ?? '')) fail(`focus after Keep sealed: "${kept}"`);
+  await kb.page.keyboard.press(' ');
+  await kb.page.waitForTimeout(300);
+  const spaced = await kb.page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (spaced !== 'Break seal') fail(`focus after Space: "${spaced}"`);
+  await kb.page.keyboard.press('Enter');
+  await kb.page.waitForTimeout(800);
+  const kbAfter = await safeToSpend(kb.page);
+  console.log(`  keyboard break seal: ${kbStart} -> ${kbAfter}`);
+  if (kbAfter !== 'Rs 880,000') fail(`safe to spend after keyboard break: "${kbAfter}"`);
+  const kbSaid = norm(await kb.page.locator('[role="status"]').first().textContent());
+  if (kbSaid !== 'Seal broken on Treasury Bill Ladder. Its free cash is now safe to spend.') fail(`break announcement: "${kbSaid}"`);
+  await kb.context.close();
+
+  // Phone widths: screenshot, reflow, axe.
+  for (const width of [375, 320]) {
+    const m = await openPage(browser, theme, { width, height: 800 });
+    await m.page.locator('#vaults').scrollIntoViewIfNeeded();
+    await vaultCard(m.page, 'Treasury Bill Ladder').getByRole('button', { name: /^Hold to break seal/ }).click();
+    await m.page.waitForTimeout(500);
+    await m.page.locator('#vaults').screenshot({ path: path.join(outDir, `vaults-${width}-${theme}.png`) });
+    await checkReflow(m.page, `${theme} ${width}px vaults`);
+    if (width === 375) await runAxe(m.page, `${theme} 375 vaults`);
+    await m.context.close();
+  }
+}
+
 async function menuPass(page, theme) {
   const trigger = page.getByRole('button', { name: 'More options for Tokyo Sabbatical Fund' });
   await trigger.click();
@@ -509,6 +639,7 @@ try {
     await desk.context.close();
 
     await cashflowPass(browser, theme);
+    await vaultPass(browser, theme);
 
     const mobile = await openPage(browser, theme, { width: 390, height: 844 });
     await mobile.page.screenshot({ path: path.join(outDir, `mobile-390-${theme}.png`), fullPage: true });
