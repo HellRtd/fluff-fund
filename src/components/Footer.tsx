@@ -30,12 +30,18 @@ function ResetButton() {
   );
 }
 
+const LINE = 'A private reserve for things worth waiting for.';
+
 export function Footer() {
   return (
     <footer className="mt-[120px] flex flex-wrap items-end justify-between gap-8 border-t border-fg/8 pt-10 pb-28 lg:pb-14">
       <div>
-        <p data-anim="footer-line" className="m-0 max-w-[620px] font-serif text-balance text-[36px] leading-[1.05] tracking-[-0.01em] md:text-[44px]">
-          A private reserve for things worth waiting for.
+        {/* The scroll moment splits the hidden copy into words; the sr-only copy is what is read. */}
+        <p className="m-0 max-w-[620px] font-serif text-balance text-[36px] leading-[1.05] tracking-[-0.01em] md:text-[44px]">
+          <span className="sr-only">{LINE}</span>
+          <span data-anim="footer-line" aria-hidden="true">
+            {LINE}
+          </span>
         </p>
         <p className="m-0 mt-3.5 text-[13px] text-muted">Data stays in this browser.</p>
       </div>

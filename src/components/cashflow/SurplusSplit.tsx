@@ -58,7 +58,8 @@ export function SurplusSplit() {
         </div>
       </div>
 
-      <div>
+      {/* The pour's scroll trigger: the bars, so it completes while they are on screen even when the card stretches. */}
+      <div data-pour>
         <div className="mb-2 flex justify-between text-xs text-muted">
           <span>Net income</span>
           <span className="font-mono tnum">{formatMoney(income)}</span>

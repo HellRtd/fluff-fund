@@ -16,5 +16,7 @@ if (typeof document !== 'undefined' && document.fonts) {
 
 /** The only condition GSAP effects are created under (spec §7). */
 export const MOTION_OK = '(prefers-reduced-motion: no-preference)';
+/** Its complement: content shows in its final state and the opening only flips `reveal()`. */
+export const MOTION_REDUCED = '(prefers-reduced-motion: reduce)';
 
 export { gsap, ScrollTrigger, SplitText, useGSAP };

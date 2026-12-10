@@ -87,7 +87,12 @@ export function VelocityChart({ model }: { model: Model }) {
     const el = chart.current;
     if (!el) return;
     const resolve = () => {
+      // Measure goal labels at rest: the opening scales their marker wrappers up from 0.
+      const wraps = [...el.querySelectorAll<HTMLElement>('[data-anim="marker"]')];
+      const held = wraps.map((w) => w.style.transform);
+      wraps.forEach((w) => (w.style.transform = 'none'));
       const goals = [...el.querySelectorAll('[data-goal-label]')].map((n) => n.getBoundingClientRect());
+      wraps.forEach((w, i) => (w.style.transform = held[i] ?? ''));
       for (const node of el.querySelectorAll<HTMLElement>('[data-axis-label]')) {
         node.style.visibility = '';
         const a = node.getBoundingClientRect();
@@ -234,20 +239,21 @@ export function VelocityChart({ model }: { model: Model }) {
         {markers.map((m, i) => (
           <motion.div
             key={m.goalId}
-            data-anim="marker"
-            data-x={fx(m.day).toFixed(4)}
             className="absolute size-0"
             initial={false}
             animate={{ left: pct(fx(m.day)), top: pct(fy(m.cents)) }}
             transition={springs.soft}
           >
-            <span className="absolute top-0 left-0 size-[11px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-accent bg-surface" />
-            <span
-              data-goal-label
-              className={`absolute left-0 -translate-x-1/2 text-[11px] whitespace-nowrap text-muted ${i % 2 ? 'top-3' : '-top-7'}`}
-            >
-              {m.label}
-            </span>
+            {/* Framer Motion moves the anchor; GSAP scales this plain wrapper in the opening. */}
+            <div data-anim="marker" data-x={fx(m.day).toFixed(4)} className="absolute top-0 left-0 size-0">
+              <span className="absolute top-0 left-0 size-[11px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-accent bg-surface" />
+              <span
+                data-goal-label
+                className={`absolute left-0 -translate-x-1/2 text-[11px] whitespace-nowrap text-muted ${i % 2 ? 'top-3' : '-top-7'}`}
+              >
+                {m.label}
+              </span>
+            </div>
           </motion.div>
         ))}
 

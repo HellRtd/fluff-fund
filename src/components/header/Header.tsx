@@ -34,8 +34,9 @@ export function Header() {
     { scope: header },
   );
 
+  // Scroll to the section title itself, so it lands just below the header with focus on it.
   const go = (id: string) => {
-    scrollTo(`#${id}`);
+    scrollTo(`#${id}-title`);
     document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
   };
 

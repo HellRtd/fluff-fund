@@ -27,28 +27,44 @@ function nativeScrollTo(target: ScrollTarget) {
   el?.scrollIntoView();
 }
 
+/** Document top from layout alone: offsetTop ignores the parallax and rise transforms on the way up. */
+function layoutTop(el: HTMLElement): number {
+  let top = 0;
+  for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
+  return top;
+}
+
 const fallback: SmoothScroll = { scrollTo: nativeScrollTo, stop() {}, start() {} };
 const SmoothScrollContext = createContext<SmoothScroll>(fallback);
 
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
   const instance = useRef<LocomotiveScroll | null>(null);
+  // A stop() asked for before Locomotive exists (the intro stops it on mount) applies once it does.
+  const stopped = useRef(false);
 
   useEffect(() => {
     const mm = gsap.matchMedia();
     mm.add(MOTION_OK, () => {
       // Created a frame late so StrictMode's mount, unmount, mount never builds a throwaway instance.
       let loco: LocomotiveScroll | null = null;
+      let settle = 0;
       const frame = requestAnimationFrame(() => {
-        loco = new LocomotiveScroll({
+        const made = new LocomotiveScroll({
           lenisOptions: { lerp: 0.1, smoothWheel: true },
           scrollCallback: () => ScrollTrigger.update(),
           initCustomTicker: (render) => gsap.ticker.add(render),
           destroyCustomTicker: (render) => gsap.ticker.remove(render),
         });
-        instance.current = loco;
+        loco = made;
+        instance.current = made;
+        // Locomotive starts itself on the next frame and ignores stop() until then.
+        settle = requestAnimationFrame(() => {
+          if (stopped.current) made.stop();
+        });
       });
       return () => {
         cancelAnimationFrame(frame);
+        cancelAnimationFrame(settle);
         if (!loco) return;
         const dead = loco;
         dead.destroy();
@@ -66,12 +82,22 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
       scrollTo(target, opts = {}) {
         const loco = instance.current;
         if (!loco) return nativeScrollTo(target);
-        // Elements land below the sticky header; a raw position is taken as given.
-        const { offset = typeof target === 'number' ? 0 : -96, duration = 1.2, immediate = false } = opts;
-        loco.scrollTo(target, { offset, duration, immediate, easing: gsap.parseEase('fluff') });
+        const { offset = 0, duration = 1.2, immediate = false } = opts;
+        const el = typeof target === 'string' ? document.querySelector<HTMLElement>(target) : typeof target === 'number' ? null : target;
+        // An element lands scroll-padding-top (104 px) from the top, below the sticky header, as native
+        // focus scrolling puts it. Measured from layout, a parallax transform cannot shift the landing.
+        const padding = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const to = el ? layoutTop(el) - padding : target;
+        loco.scrollTo(to, { offset, duration, immediate, easing: gsap.parseEase('fluff') });
       },
-      stop: () => instance.current?.stop(),
-      start: () => instance.current?.start(),
+      stop() {
+        stopped.current = true;
+        instance.current?.stop();
+      },
+      start() {
+        stopped.current = false;
+        instance.current?.start();
+      },
     }),
     [],
   );

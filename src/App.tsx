@@ -1,5 +1,5 @@
 import { MotionConfig } from 'framer-motion';
-import { useEffect } from 'react';
+import { useState } from 'react';
 import { LeakAnalyzer } from './components/cashflow/LeakAnalyzer';
 import { SurplusSplit } from './components/cashflow/SurplusSplit';
 import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
@@ -12,8 +12,10 @@ import { Announcer } from './components/ui/Announcer';
 import { SectionHeader } from './components/ui/SectionHeader';
 import { SkipLink } from './components/ui/SkipLink';
 import { Toasts } from './components/ui/Toasts';
-import { useOpening } from './motion/opening';
+import { Intro, introWanted } from './motion/Intro';
 import { SmoothScrollProvider } from './motion/SmoothScroll';
+import { useOpeningTimeline } from './motion/useOpeningTimeline';
+import { useScrollMoments } from './motion/useScrollMoments';
 
 const SECTIONS = [
   {
@@ -36,12 +38,15 @@ const SECTIONS = [
 ];
 
 export default function App() {
-  // Task 8 moves this into the opening timeline.
-  useEffect(() => useOpening.getState().reveal(), []);
+  const [intro, setIntro] = useState(introWanted);
+  // The opening sets its start states at once and plays when the curtain is gone; it calls reveal().
+  useOpeningTimeline(!intro);
+  useScrollMoments(!intro);
 
   return (
     <MotionConfig reducedMotion="user">
       <SmoothScrollProvider>
+        {intro && <Intro onDone={() => setIntro(false)} />}
         <SkipLink />
         <Announcer />
         <Toasts />

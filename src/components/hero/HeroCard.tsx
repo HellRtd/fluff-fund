@@ -79,8 +79,12 @@ export function HeroCard() {
         <div ref={figures} data-scroll data-scroll-speed="-0.045">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
             <div className="min-w-0">
-              <p data-anim="hero-label" className="m-0 text-[13px] text-muted">
-                Total allocated capital
+              {/* The opening splits the hidden copy into lines; the sr-only copy is what is read. */}
+              <p className="m-0 text-[13px] text-muted">
+                <span className="sr-only">Total allocated capital</span>
+                <span data-anim="hero-label" aria-hidden="true" className="block">
+                  Total allocated capital
+                </span>
               </p>
               <div className="mt-3 flex items-end font-serif text-[clamp(40px,8vw,112px)] leading-[1.05] tracking-[-0.03em] whitespace-nowrap">
                 <span aria-hidden="true" className="mr-[0.2em] mb-[0.2em] text-[0.4em] text-muted">
@@ -90,8 +94,11 @@ export function HeroCard() {
               </div>
             </div>
             <div className="md:text-right">
-              <p data-anim="hero-label" className="m-0 text-[13px] text-muted">
-                Monthly savings velocity
+              <p className="m-0 text-[13px] text-muted">
+                <span className="sr-only">Monthly savings velocity</span>
+                <span data-anim="hero-label" aria-hidden="true" className="block">
+                  Monthly savings velocity
+                </span>
               </p>
               <p className="m-0 mt-2.5 font-serif text-[44px] leading-[1.05] tracking-[-0.02em] sm:text-[52px]">
                 {formatMoney(model.velocityCents)}

@@ -4,7 +4,10 @@
 // runs a quick-fund and Undo round trip against the header's Safe to spend, drives the allocator drawer
 // (focus trap, Esc, new goal, End key, wheel isolation, tap-to-set, Undo changes; bottom sheet over the nav pill at 390 px;
 // touch swipes that scroll the sheet without moving a slider; grabbing a thumb keeps its value),
-// and exits 1 on any error or violation.
+// checks motion safety (reduced motion shows everything in its final state; the intro curtain shows,
+// lifts and skips on a key or press; the drawer keeps the wheel; Tab focus is never under the header
+// or nav pill; nav anchors land the section title below the header), and exits 1 on any error or violation.
+// Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -39,19 +42,34 @@ const fail = (msg) => {
   console.log(`  FAIL ${msg}`);
 };
 
-async function openPage(browser, theme, viewport, options = {}) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...options });
-  await context.addInitScript((t) => {
-    try {
-      localStorage.setItem('fluff-fund/theme', t);
-    } catch {}
-  }, theme);
+const INTRO_KEY = 'fluff-fund/intro-seen';
+
+/** A fresh context with the theme stored. `intro: true` leaves the intro's session flag unset. */
+async function freshPage(browser, theme, viewport, options = {}) {
+  const { intro = false, ...contextOptions } = options;
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...contextOptions });
+  await context.addInitScript(
+    ([t, key, skipIntro]) => {
+      try {
+        localStorage.setItem('fluff-fund/theme', t);
+      } catch {}
+      try {
+        if (skipIntro) sessionStorage.setItem(key, '1');
+      } catch {}
+    },
+    [theme, INTRO_KEY, !intro],
+  );
   const page = await context.newPage();
   const label = `${theme} ${viewport.width}px`;
   page.on('console', (m) => {
     if (m.type() === 'error') fail(`console error (${label}): ${m.text()}`);
   });
   page.on('pageerror', (e) => fail(`page error (${label}): ${e.message}`));
+  return { context, page };
+}
+
+async function openPage(browser, theme, viewport, options = {}) {
+  const { context, page } = await freshPage(browser, theme, viewport, options);
   await page.goto(url, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
@@ -626,6 +644,269 @@ async function touchPass(page, context, theme) {
   await cdp.detach();
 }
 
+// ---- Motion safety (Task 8) ----
+
+/** Waits until `ms` after `t0` (Date.now() when the page finished loading). */
+const until = (page, t0, ms) => page.waitForTimeout(Math.max(0, ms - (Date.now() - t0)));
+const curtainUp = (page) => page.evaluate(() => Boolean(document.querySelector('[data-intro]')));
+const pageInert = (page) =>
+  page.evaluate(() => ['#main', 'header'].map((s) => Boolean(document.querySelector(s)?.inert)));
+
+/** Reduced motion: no intro, and every animated hook, heading and seal sits in its final state. */
+async function reducedMotionPass(browser, theme) {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    // No session flag: under reduced motion the intro must not show even on a first visit.
+    const { context, page } = await freshPage(browser, theme, viewport, { intro: true, reducedMotion: 'reduce' });
+    await page.goto(url, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(800);
+    const label = `${theme} ${viewport.width}`;
+    for (const where of ['top', 'bottom']) {
+      if (where === 'bottom') {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(400);
+      }
+      const r = await page.evaluate(() => {
+        const bad = [];
+        for (const el of document.querySelectorAll('h2, [data-rise], [data-anim], [role="img"]')) {
+          if (el.classList.contains('sr-only')) continue; // visually hidden by design (the Overview h2)
+          const cs = getComputedStyle(el);
+          if (cs.opacity !== '1' || (cs.clipPath && cs.clipPath !== 'none') || cs.visibility === 'hidden') {
+            const name = el.getAttribute('data-anim') ?? el.tagName.toLowerCase();
+            bad.push(`${name} opacity ${cs.opacity} clip ${cs.clipPath} visibility ${cs.visibility}`);
+          }
+        }
+        const vw = innerWidth;
+        const vh = innerHeight;
+        const covers = [...document.querySelectorAll('[aria-hidden="true"]')].filter((el) => {
+          if (getComputedStyle(el).position !== 'fixed') return false;
+          const b = el.getBoundingClientRect();
+          return b.left <= 0 && b.top <= 0 && b.right >= vw && b.bottom >= vh;
+        }).length;
+        const checked = document.querySelectorAll('h2, [data-rise], [data-anim], [role="img"]').length;
+        return { bad, covers, checked, curtain: Boolean(document.querySelector('[data-intro]')) };
+      });
+      console.log(`  reduced motion ${label} ${where}: ${r.checked} elements, ${r.bad.length} not final, ${r.covers} fixed aria-hidden covers`);
+      for (const b of r.bad.slice(0, 5)) fail(`reduced motion ${label} ${where}: ${b}`);
+      if (r.covers) fail(`reduced motion ${label} ${where}: ${r.covers} fixed aria-hidden element(s) cover the viewport`);
+      if (r.curtain) fail(`reduced motion ${label}: the intro curtain is present`);
+    }
+    if (viewport.width === 1440) await page.screenshot({ path: path.join(outDir, `reduced-1440-${theme}.png`) });
+    await context.close();
+  }
+}
+
+/** Intro: present at 200 ms, gone by 2000 ms; a key at 300 ms or a press lifts it within 200 ms. */
+async function introPass(browser, theme) {
+  const viewport = { width: 1440, height: 900 };
+
+  // Plays through: curtain up and page inert at 200 ms, all restored by 2000 ms, skipped on reload.
+  {
+    const { context, page } = await freshPage(browser, theme, viewport, { intro: true });
+    await page.goto(url, { waitUntil: 'load' });
+    const t0 = Date.now();
+    await until(page, t0, 200);
+    const up = await curtainUp(page);
+    const inert = await pageInert(page);
+    await until(page, t0, 300);
+    await page.screenshot({ path: path.join(outDir, `intro-300-${theme}.png`) });
+    await until(page, t0, 2000);
+    const after = await page.evaluate((key) => ({
+      curtain: Boolean(document.querySelector('[data-intro]')),
+      inert: ['#main', 'header', 'nav', 'footer'].some((s) => document.querySelector(s)?.inert),
+      stopped: document.documentElement.classList.contains('lenis-stopped'),
+      flag: sessionStorage.getItem(key),
+    }), INTRO_KEY);
+    console.log(`  intro ${theme}: curtain at 200 ms ${up}, inert ${inert}; at 2000 ms curtain ${after.curtain}, inert ${after.inert}, scroll stopped ${after.stopped}, flag ${after.flag}`);
+    if (!up) fail(`intro ${theme}: no curtain at 200 ms`);
+    if (!inert.every(Boolean)) fail(`intro ${theme}: #main and header not inert under the curtain (${inert})`);
+    if (after.curtain) fail(`intro ${theme}: curtain still up at 2000 ms`);
+    if (after.inert) fail(`intro ${theme}: page still inert after the intro`);
+    if (after.stopped) fail(`intro ${theme}: smooth scroll still stopped after the intro`);
+    if (after.flag === null) fail(`intro ${theme}: session flag not set`);
+    await page.waitForTimeout(800);
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(1000);
+    const scrolled = await page.evaluate(() => Math.round(window.scrollY));
+    console.log(`  intro ${theme}: wheel after the intro scrolls the page to ${scrolled}`);
+    if (scrolled <= 0) fail(`intro ${theme}: page does not scroll after the intro`);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(200);
+    if (await curtainUp(page)) fail(`intro ${theme}: curtain shown again in the same session`);
+    await context.close();
+  }
+
+  // A key at 300 ms lifts it within 200 ms.
+  {
+    const { context, page } = await freshPage(browser, theme, viewport, { intro: true });
+    await page.goto(url, { waitUntil: 'load' });
+    const t0 = Date.now();
+    await until(page, t0, 300);
+    const before = await curtainUp(page);
+    const pressed = Date.now();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[data-intro]'), null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    const took = Date.now() - pressed;
+    const inert = await pageInert(page);
+    console.log(`  intro ${theme} key skip: curtain before ${before}, gone ${took} ms after the key, inert ${inert}`);
+    if (!before) fail(`intro ${theme} key skip: no curtain at 300 ms`);
+    if (took > 200) fail(`intro ${theme} key skip: curtain took ${took} ms to go`);
+    if (inert.some(Boolean)) fail(`intro ${theme} key skip: page still inert`);
+    await context.close();
+  }
+
+  // A click or a tap lifts it and does not also press the button underneath (a tap's click comes
+  // after the curtain has gone, so it would land on the page).
+  for (const how of ['click', 'tap']) {
+    const { context, page } = await freshPage(browser, theme, viewport, { intro: true, hasTouch: how === 'tap' });
+    await page.goto(url, { waitUntil: 'load' });
+    const t0 = Date.now();
+    const target = await page.locator('header button:visible', { hasText: 'New goal' }).boundingBox();
+    const x = target.x + target.width / 2;
+    const y = target.y + target.height / 2;
+    await until(page, t0, 300);
+    const pressed = Date.now();
+    if (how === 'tap') await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await page.waitForFunction(() => !document.querySelector('[data-intro]'), null, { timeout: 1000, polling: 'raf' }).catch(() => {});
+    const took = Date.now() - pressed;
+    await page.waitForTimeout(500);
+    const dialogs = await page.getByRole('dialog').count();
+    console.log(`  intro ${theme} ${how} skip: curtain gone ${took} ms after the ${how}, dialogs opened ${dialogs}`);
+    if (took > 200) fail(`intro ${theme} ${how} skip: curtain took ${took} ms to go`);
+    if (dialogs) fail(`intro ${theme} ${how} skip: the skipping ${how} also opened the drawer`);
+    await context.close();
+  }
+
+  // The opening with the session flag set: no curtain; by 4000 ms everything it moved is in place.
+  {
+    const { context, page } = await freshPage(browser, theme, viewport);
+    await page.goto(url, { waitUntil: 'load' });
+    const t0 = Date.now();
+    const curtain = await curtainUp(page);
+    await until(page, t0, 2500);
+    await page.screenshot({ path: path.join(outDir, `opening-2500-${theme}.png`) });
+    await until(page, t0, 4000);
+    const r = await page.evaluate(() => {
+      const moved = [...document.querySelectorAll('header, [data-anim="hero-label"], [data-anim="marker"], [data-anim="curve-area"]')];
+      const line = document.querySelector('[data-anim="curve-line"]');
+      return {
+        dim: moved.filter((el) => getComputedStyle(el).opacity !== '1').length,
+        dash: line.style.strokeDasharray || 'none',
+      };
+    });
+    console.log(`  opening ${theme}: curtain ${curtain}; at 4000 ms ${r.dim} element(s) below full opacity, curve dash ${r.dash}`);
+    if (curtain) fail(`opening ${theme}: curtain shown with the session flag set`);
+    if (r.dim) fail(`opening ${theme}: ${r.dim} element(s) left below full opacity`);
+    if (r.dash !== 'none') fail(`opening ${theme}: curve left with dash ${r.dash}`);
+    await context.close();
+  }
+}
+
+/** The drawer keeps the wheel; once it closes the wheel scrolls the page again. */
+async function drawerWheelPass(browser, theme) {
+  const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.waitForTimeout(900);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Allocate surplus' }).click();
+  await page.waitForTimeout(600);
+  const panel = dialog.locator('[data-lenis-prevent]');
+  await panel.evaluate((el) => el.scrollTo({ top: 0 }));
+  const box = await panel.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const read = () => panel.evaluate((el) => ({ top: Math.round(el.scrollTop), room: el.scrollHeight - el.clientHeight, y: Math.round(window.scrollY) }));
+  const a = await read();
+  await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(700);
+  const b = await read();
+  console.log(`  drawer wheel ${theme}: panel scrollTop ${a.top} -> ${b.top} (room ${a.room}), page scrollY ${a.y} -> ${b.y}`);
+  if (a.room <= 0) fail(`drawer wheel ${theme}: panel does not overflow`);
+  if (!(b.top > a.top)) fail(`drawer wheel ${theme}: panel did not scroll`);
+  if (b.y !== a.y) fail(`drawer wheel ${theme}: page scrolled under the drawer`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(900);
+  await page.mouse.move(720, 450);
+  const y0 = await page.evaluate(() => Math.round(window.scrollY));
+  await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(1000);
+  const y1 = await page.evaluate(() => Math.round(window.scrollY));
+  console.log(`  drawer closed ${theme}: wheel 400 px scrolls the page ${y0} -> ${y1}`);
+  if (!(y1 > y0)) fail(`drawer closed ${theme}: the wheel no longer scrolls the page`);
+  await context.close();
+}
+
+/** Tab through the whole page: each focused element is inside the viewport and clear of the header and nav pill. */
+async function focusPass(browser, theme, viewport) {
+  const { context, page } = await openPage(browser, theme, viewport);
+  const label = `${theme} ${viewport.width}`;
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.activeElement?.blur();
+  });
+  await page.waitForTimeout(300);
+  let stops = 0;
+  let problems = 0;
+  for (let i = 0; i < 400; i++) {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(40);
+    const f = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return { end: true };
+      // Element identity, so the walk stops where Tab wraps back to the start.
+      window.__tabSeen ??= new WeakSet();
+      if (window.__tabSeen.has(el)) return { end: true };
+      window.__tabSeen.add(el);
+      const r = el.getBoundingClientRect();
+      const visible = (n) => n && getComputedStyle(n).display !== 'none' && n.getBoundingClientRect().width > 0;
+      const header = document.querySelector('header');
+      const pill = [...document.querySelectorAll('nav[aria-label="Sections"]')].find((n) => !header.contains(n) && visible(n));
+      const hit = (b) => b && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom;
+      const onTop = getComputedStyle(el).position === 'fixed'; // the skip link sits above everything
+      return {
+        name: `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}"`,
+        rect: [r.left, r.top, r.right, r.bottom].map(Math.round),
+        inside: r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1,
+        underHeader: !onTop && !header.contains(el) && hit(header.getBoundingClientRect()),
+        underPill: !onTop && pill && !pill.contains(el) && hit(pill.getBoundingClientRect()),
+      };
+    });
+    if (f.end) {
+      if (stops) break;
+      continue;
+    }
+    stops++;
+    if (!f.inside || f.underHeader || f.underPill) {
+      problems++;
+      fail(`focus ${label}: "${f.name}" at ${f.rect} ${!f.inside ? 'outside the viewport' : f.underHeader ? 'under the header' : 'under the nav pill'}`);
+    }
+  }
+  console.log(`  focus ${label}: ${stops} tab stops, ${problems} obscured or off screen`);
+  if (stops < 20) fail(`focus ${label}: only ${stops} tab stops reached`);
+  await context.close();
+}
+
+/** Clicking "Vaults" in the nav focuses the Vaults title and lands it just below the header. */
+async function anchorPass(browser, theme) {
+  const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  await page.locator('header nav').getByRole('link', { name: 'Vaults' }).click();
+  await page.waitForTimeout(2000);
+  const r = await page.evaluate(() => ({
+    id: document.activeElement?.id,
+    top: Math.round(document.getElementById('vaults-title').getBoundingClientRect().top),
+  }));
+  console.log(`  anchor ${theme}: focus on #${r.id}, title top ${r.top} px`);
+  if (r.id !== 'vaults-title') fail(`anchor ${theme}: focus on #${r.id}`);
+  if (!(r.top >= 80 && r.top <= 160)) fail(`anchor ${theme}: #vaults-title top at ${r.top} px`);
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
@@ -664,6 +945,13 @@ try {
     await narrow.page.screenshot({ path: path.join(outDir, `mobile-320-${theme}.png`), fullPage: true });
     await checkReflow(narrow.page, `${theme} 320px`);
     await narrow.context.close();
+
+    await reducedMotionPass(browser, theme);
+    await introPass(browser, theme);
+    await drawerWheelPass(browser, theme);
+    await focusPass(browser, theme, { width: 1440, height: 900 });
+    await focusPass(browser, theme, { width: 390, height: 844 });
+    await anchorPass(browser, theme);
   }
 } finally {
   await browser.close();
