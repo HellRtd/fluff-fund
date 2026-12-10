@@ -117,7 +117,14 @@ export function HoldToBreak({ label, name, durationMs = 2000, onComplete }: Hold
       onPointerUp={release}
       onPointerLeave={cancel}
       onPointerCancel={cancel}
-      onBlur={cancel}
+      onBlur={() => {
+        spaceDown.current = false;
+        cancel();
+      }}
+      onClick={(e) => {
+        // Screen readers in browse mode send a bare click (detail 0) with no key or pointer events.
+        if (e.detail === 0) setConfirming(true);
+      }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

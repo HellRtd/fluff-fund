@@ -294,6 +294,13 @@ async function vaultPass(browser, theme) {
   const kbStart = await safeToSpend(kb.page);
   if (kbStart !== 'Rs 480,000') fail(`fresh seed safe to spend: "${kbStart}"`);
   const kbHold = vaultCard(kb.page, 'Treasury Bill Ladder').getByRole('button', { name: /^Hold to break seal/ });
+  await kbHold.evaluate((el) => el.click());
+  await kb.page.waitForTimeout(300);
+  const atGroup = await vaultCard(kb.page, 'Treasury Bill Ladder').getByRole('group', { name: 'Break the seal on Treasury Bill Ladder?' }).count();
+  console.log(`  assistive-tech click (detail 0) opens confirm: ${atGroup === 1}`);
+  if (atGroup !== 1) fail('bare click on hold button did not open the confirm');
+  await kb.page.keyboard.press('Escape');
+  await kb.page.waitForTimeout(150);
   await kbHold.focus();
   await kb.page.keyboard.press('Enter');
   await kb.page.waitForTimeout(300);

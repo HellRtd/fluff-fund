@@ -32,12 +32,13 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
   const drawerId = `vault-drawer-${vault.id}`;
 
   // After the control swaps (Seal vault <-> hold button), keep keyboard focus on the new control.
+  // Runs every render so the flag is spent on the next one, whether or not `sealed` flipped.
   useEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
     const target = vault.sealed ? sealedRow.current?.querySelector('button') : sealButton.current;
     target?.focus();
-  }, [vault.sealed]);
+  });
 
   const seal = () => {
     const { sealVault, announce } = appStore.getState();
