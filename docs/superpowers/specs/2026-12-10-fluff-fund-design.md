@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10
 **Repo:** `HellRtd/fluff-fund` (cloned at `/home/user/fluff-fund`, branch `main`)
-**Status:** Draft for approval
+**Status:** Approved 2026-12-10; revised the same day for Sri Lankan rupees (owner's request) and a design-critique pass
 
 ## 1. Intent
 
@@ -22,7 +22,7 @@ A single-page personal-finance app for saving toward specific purchases (a camer
 - Figures never jitter while animating (tabular numbers or fixed-width digit slots everywhere).
 
 **Non-goals**
-- Bank connections, a backend, accounts or auth, multiple currencies (USD, `en-US` only).
+- Bank connections, a backend, accounts or auth, multiple currencies. **Everything is in Sri Lankan rupees (LKR)** (owner's request).
 - Editing income, fixed costs or ledger transactions. They are seed data.
 - Interest in projections. ETAs exclude interest, and interest is display-only (see Vaults).
 - Moving one goal's allocation to another when it completes, beyond the rules in §4.
@@ -64,6 +64,20 @@ A single-page personal-finance app for saving toward specific purchases (a camer
 - All financial figures: JetBrains Mono with `font-variant-numeric: tabular-nums`.
 - Exception: the hero's oversized numbers are set in Instrument Serif (the spec asks for serif display). They don't jitter because each digit sits in a fixed-width slot of the odometer (§5.2).
 
+**Money and date formatting (LKR)**
+- Amounts read `Rs 238,821`: `Rs`, a no-break space, then international digit grouping.
+- Negatives use U+2212 (`−Rs 5,000`). Signed amounts read `+Rs 10,000`.
+- Whole rupees everywhere except ledger amounts (2 decimals) and interest tickers (6 decimals).
+- Compact axis labels: `Rs 7.5M`, `Rs 500k`.
+- Dates are day-first, as Sri Lankans write them: `19 Feb 2027`, `8 Dec`. Month labels read `Jan ’27`.
+
+**Labels, structure and copy** *(my calls from a frontend-design critique; they override any conflicting detail below)*
+- Mono is for figures only. Labels, tags and section intros are Inter in sentence case. No tracked all-caps eyebrows, except the brand subline `PRIVATE RESERVE // 01`, which is part of the brand lockup.
+- Sections are not numbered: they are not a sequence. Section titles are plain serif with no single-word italic accent; the italic belongs to the brand mark alone.
+- No `·` middle-dot meta strings and no `→` in copy. Say it in words ("Leftover goes to Leica Q3").
+- Corner radius encodes hierarchy: hero 32 px, goal and cashflow cards 24 px, vault boxes 20 px, inset plates 12 px, pills fully rounded.
+- The area under the projection curve is a flat 6% gold fill, not a gradient wash.
+
 **Git workflow** (from the owner's spec, extended)
 1. `docs: add fluff-fund design spec` (this file) and `docs: add implementation plan`
 2. `chore: initialize project structure, design tokens, and typography`
@@ -80,7 +94,7 @@ A single-page personal-finance app for saving toward specific purchases (a camer
 
 ## 4. The money model
 
-All money is **integer cents** internally. All math lives in one pure module (`src/lib/finance.ts` or similar) with no React. Every UI number comes from it.
+All money is **integer cents** internally (LKR minor units: Rs 1 = 100). All math lives in one pure module (`src/lib/finance.ts` or similar) with no React. Every UI number comes from it.
 
 **Monthly surplus**
 ```
@@ -125,8 +139,9 @@ This equals `surplus` when a primary exists.
 - **Days faster** for an item = primary ETA days without that item's redirect − with it, rounded to whole days.
 
 **Over-allocation guard**
-- Un-redirecting a recurring item can shrink `surplus` below `Σ allocations`. When that happens, scale allocations down proportionally, rounding down to $25, until they fit.
+- Un-redirecting a recurring item can shrink `surplus` below `Σ allocations`. When that happens, scale allocations down proportionally, rounding down to Rs 1,000, until they fit.
 - Show a toast: "Allocations trimmed to fit your surplus".
+- Allocations live on a **Rs 1,000** grid (slider step).
 
 **Funded goals**
 - When `saved ≥ target`, the goal's allocation auto-releases to 0, which raises the leftover. Quick-fund buttons disable, and the card shows **Funded** with a "Mark purchased" action.
@@ -143,14 +158,14 @@ This equals `surplus` when a primary exists.
 - `vaultTotal = freeCash + Σ saved of its goals`.
 - `safeToSpend = Σ freeCash of unsealed vaults`. Shown live in the header.
 
-**Quick-fund (+$100 / +$500)**
+**Quick-fund (+Rs 10,000 / +Rs 50,000)**
 - Moves money from Safe-to-Spend into `goal.saved`.
 - Draw order:
   1. The goal's own vault's free cash, if that vault is unsealed.
   2. The Everyday Buffer.
   3. Other unsealed vaults, largest free cash first.
 - One deposit may split across these sources.
-- Capped at the goal's remaining amount (a +$500 on a goal $180 short deposits $180).
+- Capped at the goal's remaining amount (+Rs 50,000 on a goal Rs 8,000 short deposits Rs 8,000).
 - Disabled, with the reason in a tooltip, when Safe-to-Spend is too low or the goal is funded.
 
 **Interest (display only)**
@@ -171,20 +186,22 @@ P(t) = Σ over goals of min(target, saved + boost + rate × t)
 
 ## 5. Modules and layout
 
-There is one long scrolling page, a 12-column grid (`max-w` ≈ 1440 px), `gap-6`/`gap-8` and generous padding. Each section opens with an editorial header: a mono index (`01`), a large serif title and a hairline rule.
+There is one long scrolling page, a 12-column grid (`max-w` ≈ 1440 px), `gap-6`/`gap-8` and generous padding. Each section opens with an editorial header: a large serif title, a short intro and a hairline rule. Everything is left-aligned; figures in ledgers are right-aligned.
 
 ```
- Fluff Fund   [Overview · Targets · Cashflow · Vaults]   Safe-to-spend $5,950  [+ New Goal]
+ Fluff Fund   [Overview · Targets · Cashflow · Vaults]   Safe to spend Rs 480,000  [+ New goal]
 
- 01 OVERVIEW   ┌──────────────────────── 12 col ────────────────────────┐
-               │ $33,080 allocated      ~~~ projection curve ~~~        │
-               │ $3,147/mo velocity     (markers at goal completions)   │
-               └────────────────────────────────────────────────────────┘
- 02 TARGETS    [ PRIMARY: Leica Q3 — 6 col ][ Tokyo — 3 ][ Emergency — 3 ]
-               [ Embody — 4 ][ OP-1 Field — 4 ][ (empty-slot CTA) — 4 ]
- 03 CASHFLOW   [ Leak analyzer — 7 col ]        [ Surplus split — 5 col ]
- 04 VAULTS     [ Buffer ][ High-Yield ][ T-Bill ◉ ][ Brokerage ]   (3 col each)
- footer        tagline · "Data stays in this browser" · Reset demo data
+ Overview    ┌──────────────────────────── 12 col ────────────────────────────┐
+             │ Total allocated capital               Monthly savings velocity │
+             │ Rs 7,947,000                                       Rs 238,821  │
+             │ ~~~~~~~~~~~~~~ full-width projection curve, markers ~~~~~~~~~~~ │
+             │ Next to fund   │   Goals funded   │   Interest this month      │
+             └────────────────────────────────────────────────────────────────┘
+ Purchase targets  [ PRIMARY: Leica Q3 — 6 ][ Tokyo — 3 ][ Reserve — 3 ]
+                   [ Embody — 4 ][ OP-1 Field — 4 ][ new-goal slot — 4 ]
+ Cashflow          [ Leak analyzer — 7 ]            [ Surplus split — 5 ]
+ Vaults            [ Savings ][ Fixed deposit ][ T-bills (sealed) ][ Money market ]
+ footer            tagline, "Data stays in this browser", Reset demo data
 ```
 
 ### 5.1 Header and nav
@@ -201,10 +218,10 @@ There is one long scrolling page, a 12-column grid (`max-w` ≈ 1440 px), `gap-6
 - **Mobile (< md):** the segmented control moves to a floating pill at the bottom of the viewport. The header keeps the brand, Safe-to-Spend and a compact "+" button.
 
 ### 5.2 Hero metric and velocity canvas (Overview)
-One full-span card. On desktop, the metrics take the left ~5 columns and the chart the right ~7. On mobile they stack.
+One full-span card (radius 32 px). The figures sit in a row **above** a full-width curve, so the big number reads as the curve's starting point: Total Allocated Capital on the left, Monthly Savings Velocity right-aligned, the chart across all 12 columns, and the stat row at the bottom. On mobile everything stacks.
 
 **Metrics**
-- **Total Allocated Capital** (Σ saved), in oversized Instrument Serif (`clamp(56px, 12vw, 168px)`).
+- **Total Allocated Capital** (Σ saved), in oversized Instrument Serif (`clamp(56px, 8vw, 112px)`, sized so `Rs 7,947,000` fits on one line).
 - **Monthly Savings Velocity**, slightly smaller.
 - A small stat row in mono: next goal to complete, goals funded, interest earned this month (emerald ticker).
 - **Rolling counter:** an odometer in which each digit is a fixed-width column of 0–9, translated on a spring. It rolls up from 0 on first load and re-rolls on every change.
@@ -212,7 +229,7 @@ One full-span card. On desktop, the metrics take the left ~5 columns and the cha
 
 **Chart**
 - The projection series from §4, drawn as a monotone cubic spline (no overshoot).
-- A gold stroke over a gold-to-transparent gradient area.
+- A gold stroke over a flat 6% gold area fill.
 - The path draws in on mount (`pathLength` 0 → 1) and morphs when state changes.
 - Minimal axes: 3 hairline gridlines with mono value labels and month labels along the bottom.
 - Goal-completion markers: small rings with short goal names.
@@ -228,19 +245,19 @@ An asymmetric bento grid. The **Primary Focus card moves to the first slot and s
 
 Each card shows:
 - Category tag (small mono caps pill), goal name (serif), target price, saved amount.
-- ETA: date (`Feb 14, 2027`) plus "in 2.1 mo", and the monthly rate. On the primary card the rate is split as "$600 + $447 focus".
+- ETA: date (`19 Feb 2027`) plus "in 2.3 mo", and the monthly rate. On the primary card the rate is split as "Rs 40,000 + Rs 30,821 focus".
 - **Segmented liquid progress bar:**
   - About 20 pill segments. Filled ones are gold, and the leading partial segment holds a liquid fill with a slow shimmer.
   - On mount, segments fill in sequence on a stagger.
   - On deposit, the fill springs to its new level.
 
 **Quick-fund**
-- Buttons `+ $100` and `+ $500`. On press:
+- Buttons `+ Rs 10,000` and `+ Rs 50,000`. On press:
   - A spring "bounce" (scale ≈ 0.94 → 1).
-  - A ghost "+$500" floats up and fades.
+  - A ghost "+Rs 50,000" floats up and fades.
   - Saved, ETA, hero numbers, chart and header Safe-to-Spend all roll to their new values.
 - Rules are in §4.
-- An `aria-live` region announces "Added $500 to Leica Q3. New ETA February 14, 2027."
+- An `aria-live` region announces "Added Rs 50,000 to Leica Q3. New ETA 19 February 2027."
 
 **Primary Focus toggle**
 - A star button with the label "Primary Focus". Setting it clears any other primary, triggers the layout reorder and gives the card a gold ring and label.
@@ -261,11 +278,11 @@ Each card shows:
   - "Adjust allocation" (on the surplus card or a goal card) opens it on Allocate, scrolled to that goal.
 
 **Allocate tab**
-- **Top meter:** a segmented bar of allocated vs surplus. It shows "$2,700 of $3,147 allocated" and "Leftover $447 → Leica Q3 (Primary Focus)", or "Unassigned".
+- **Top meter:** a segmented bar of allocated vs surplus. It shows "Rs 208,000 of Rs 238,821 allocated" and "Leftover Rs 30,821 goes to Leica Q3, your Primary Focus", or "Unassigned".
 - **One custom slider per unfunded goal:**
-  - Range is $0 to surplus, in $25 steps.
+  - Range is Rs 0 to surplus, in Rs 1,000 steps.
   - **Haptic-style tick marks** at every 10% of surplus. When the thumb crosses a tick, the tick flashes, and `navigator.vibrate(4)` fires where supported.
-  - Keyboard: ←/→ ±$25, Shift ±$100. Exposed as `role="slider"` with `aria-value*`.
+  - Keyboard: ←/→ ±Rs 1,000, Shift ±Rs 10,000. Exposed as `role="slider"` with `aria-value*`.
   - **Over-allocation is impossible.** The thumb's travel stops at `allocation + leftover`, and the track beyond that is shown hatched/locked. Dragging into it rubber-bands the thumb back with a spring.
 - **Per goal:** a live "Months to purchase" countdown (rolling digits) and the ETA date.
 - **Changes apply live** and persist (cards behind update in real time). A "Revert" button restores the allocations from when the drawer opened. *(My call; no separate Save step.)*
@@ -273,7 +290,7 @@ Each card shows:
 **New goal tab** (a real form with validation)
 - **Name:** required, ≤ 40 chars.
 - **Category:** preset tags `Equipment`, `Travel`, `Reserve`, `Workspace`, `Studio`, `Home`, or a custom tag.
-- **Target price:** required, > $0, ≤ $1,000,000.
+- **Target price:** required, > Rs 0, ≤ Rs 100,000,000.
 - **Starting amount:** optional, ≤ target and ≤ Safe-to-Spend. It is drawn exactly like a quick-fund.
 - **Vault:** select, defaulting to High-Yield Reserve.
 - **Monthly allocation:** slider capped at the current leftover.
@@ -284,10 +301,10 @@ Each card shows:
 - A minimalist ledger of recent discretionary spending: date (mono), merchant, a small type tag, and the amount (mono, right-aligned).
 - Filter pills `All · Recurring · Impulse`, with a sliding `layoutId` indicator. Rows animate in and out with `AnimatePresence` and `layout`.
 - **Redirect to goal** action on each row:
-  - Hovering or focusing it previews "≈ 4 days sooner for Leica Q3".
-  - Clicking it strikes the row through, swaps the action for an emerald "−4 days" chip with an undo, and the primary goal's ETA, hero and chart update.
+  - Hovering or focusing it previews "15 days sooner for Leica Q3".
+  - Clicking it strikes the row through, swaps the action for an emerald "15 days sooner" chip with an undo, and the primary goal's ETA, hero and chart update.
 - With no primary goal, the action reads "Set a Primary Focus first" and is disabled.
-- A footer line totals the redirect gains: "Redirected $79/mo + $420 once → Leica Q3 is 16 days sooner".
+- A footer line totals the redirect gains: "Redirecting Rs 18,500 a month and Rs 42,000 once brings Leica Q3 29 days sooner".
 
 ### 5.6 Surplus split (Cashflow, bottom right)
 - A custom SVG flow: Net income → Fixed costs / Discretionary / **Surplus**, then the surplus fanning out to each goal's allocation and the leftover to the primary.
@@ -313,40 +330,41 @@ Each card shows:
 - "Data stays in this browser."
 - **Reset demo data** (inline confirm).
 
-## 6. Seed data (anchor values; the builder may tune them but must keep the story)
-The story: one goal is nearly done, one is a long haul, the primary is about 2 months out (so day deltas read clearly), there is one sealed vault, and there are enough subscriptions to tempt redirects.
+## 6. Seed data (exact; LKR, set in Colombo)
+The story: the primary (Leica Q3) is about 71 days out, one goal is a long haul (OP-1 Field, about 19 months), there is one sealed vault, and there are enough subscriptions to tempt redirects. The exact values, and the test numbers they produce, are pinned in the implementation plan (Task 2).
 
 **Monthly cashflow**
-- Net income $9,800
-- Fixed costs $5,180, with a breakdown for the surplus split: rent, utilities, insurance, transport, groceries, phone/internet, loan
-- Impulse monthly average $1,150
-- Recurring discretionary ≈ $323
-- That gives a **surplus ≈ $3,147**.
+- Net income Rs 850,000.
+- Fixed costs Rs 452,000: Rent 180,000, Groceries 72,000, Domestic help 35,000, Transport & fuel 42,000, Insurance 28,000, Utilities 24,000, Phone & internet 11,000, Loan 60,000.
+- Impulse monthly average Rs 95,000.
+- Recurring discretionary Rs 64,179.
+- That gives a **surplus of Rs 238,821**.
 
 **Goals**
 | Goal | Category | Target | Saved | Allocation | Vault |
 |---|---|---|---|---|---|
-| Leica Q3 Camera | Equipment | $5,995 | $3,840 | $600 (**Primary**) | High-Yield Reserve |
-| Tokyo Sabbatical Fund | Travel | $14,000 | $6,120 | $900 | T-Bill Ladder |
-| Emergency Liquidity Reserve | Reserve | $30,000 | $21,450 | $800 | High-Yield Reserve |
-| Herman Miller Embody | Workspace | $1,995 | $1,410 | $250 | High-Yield Reserve |
-| Teenage Engineering OP-1 Field | Studio | $1,999 | $260 | $150 | Brokerage Cash |
+| Leica Q3 Camera | Equipment | Rs 2,150,000 | Rs 1,985,000 | Rs 40,000 (**Primary**) | Fixed Deposit Reserve |
+| Tokyo Sabbatical Fund | Travel | Rs 3,200,000 | Rs 2,150,000 | Rs 65,000 | Treasury Bill Ladder |
+| Emergency Liquidity Reserve | Reserve | Rs 3,600,000 | Rs 2,880,000 | Rs 60,000 | Fixed Deposit Reserve |
+| Herman Miller Embody | Workspace | Rs 780,000 | Rs 552,000 | Rs 25,000 | Fixed Deposit Reserve |
+| Teenage Engineering OP-1 Field | Studio | Rs 720,000 | Rs 380,000 | Rs 18,000 | Money Market Fund |
 
 **Vaults**
-| Vault | APY | Free cash | Sealed |
-|---|---|---|---|
-| Everyday Buffer (checking) | 0.01% | $3,850 | no |
-| High-Yield Reserve | 4.40% | $1,200 | no |
-| T-Bill Ladder | 4.15% | $2,500 | **yes** |
-| Brokerage Cash | 3.80% | $900 | no |
+| Vault | Kind | Rate | Free cash | Sealed |
+|---|---|---|---|---|
+| Everyday Buffer | Savings account | 3.00% | Rs 285,000 | no |
+| Fixed Deposit Reserve | Fixed deposit | 8.50% | Rs 120,000 | no |
+| Treasury Bill Ladder | Treasury bills | 7.90% | Rs 400,000 | **yes** |
+| Money Market Fund | Unit trust | 8.75% | Rs 75,000 | no |
 
-**Ledger:** about 14 items over the last ~30 days.
-- Recurring: Spotify, Netflix, ClassPass, Adobe CC, NYT, iCloud+, Peloton App, wine club.
-- Impulse: food delivery, a Sézane cardigan, SSENSE sneakers, a bar tab, an airport lounge, an Apple accessory.
-- Dates are generated relative to the first load and then persisted.
+That gives **Safe-to-Spend Rs 480,000**.
+
+**Ledger:** 14 items over the last ~3 weeks, with dates generated relative to the first load and then persisted.
+- Recurring: Netflix, Spotify, a gym membership, Adobe Creative Cloud, YouTube Premium, iCloud+, a coffee subscription, a wine club.
+- Impulse: Daraz earbuds, PickMe Food, an ODEL linen shirt, a bar tab, an airport lounge pass, a MagSafe charger.
 
 ## 7. Cross-cutting behaviour
-- **Entrance:** orchestrated with `staggerChildren: 0.06` and easing `[0.16, 1, 0.3, 1]`. Sections reveal on scroll into view.
+- **Entrance:** one orchestrated page-load sequence with `staggerChildren: 0.06` and easing `[0.16, 1, 0.3, 1]`: header, hero figures rolling up, then the curve drawing in, then the first row of goal cards. Sections further down do **not** each fade and slide in. Below the fold, motion only answers the person's actions, plus the progress bars filling the first time a card is seen.
 - **Springs:** use a small set of named spring presets (e.g. `snappy`, `soft`, `bouncy`) so motion feels like one system.
 - **Noise:** a fixed full-viewport SVG `feTurbulence` overlay at `opacity: 0.03` with `pointer-events: none`.
 - **Spotlight:** cards track the pointer with CSS vars (`--x`, `--y`). A radial-gradient border glow is masked to the 1 px border, plus a faint inner wash. It is disabled on touch.

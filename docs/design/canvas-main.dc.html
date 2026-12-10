@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fluff Fund — desktop overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0A0A0C}
+a{color:var(--accent,#D4AF37)}a:hover{color:#F4F4F6}
+button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent,#D4AF37);outline-offset:3px}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.serif{font-family:'Instrument Serif',Georgia,serif;font-weight:400}
+.card{position:relative;background:radial-gradient(120% 55% at 50% 0%,rgba(255,255,255,.055),rgba(255,255,255,0) 60%),#121215;border:1px solid rgba(255,255,255,.08);border-radius:24px}
+.card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:radial-gradient(260px circle at var(--x,50%) var(--y,0%),color-mix(in srgb,var(--accent,#D4AF37) 70%,transparent),transparent 70%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:0;transition:opacity .4s;pointer-events:none}
+.card:hover::before{opacity:1}
+.btn{transition:transform .45s cubic-bezier(.34,1.56,.64,1),background .2s,border-color .2s}.btn:active{transform:scale(.94)}
+.seg{transition:width .9s cubic-bezier(.16,1,.3,1)}.roll{transition:transform 1.4s cubic-bezier(.16,1,.3,1)}
+@keyframes ghost{0%{opacity:0;transform:translateY(6px)}20%{opacity:1}100%{opacity:0;transform:translateY(-30px)}}.ghost{animation:ghost 1.1s cubic-bezier(.16,1,.3,1) forwards}
+@keyframes ring{to{stroke-dashoffset:0}}.holding{animation:ring 2s linear forwards}.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:ring 1.8s cubic-bezier(.16,1,.3,1) .5s forwards}
+@keyframes pulse{50%{opacity:.3}}.live{animation:pulse 1.6s ease-in-out infinite}
+@keyframes rise{from{opacity:0;transform:translateY(20px)}}.rise{animation:rise 1s cubic-bezier(.16,1,.3,1) both}
+@keyframes stamp{0%{transform:scale(1.5) rotate(-14deg);opacity:0}60%{opacity:1}100%{transform:scale(1) rotate(-8deg)}}.stamp{animation:stamp .6s cubic-bezier(.34,1.56,.64,1) both}
+@media (prefers-reduced-motion:reduce){.rise,.draw,.ghost,.stamp,.live{animation:none !important;stroke-dashoffset:0}.roll,.seg{transition:none !important}}
+@media (max-width:960px){.span{grid-column:1/-1 !important}.hide-sm{display:none !important}.h2{font-size:44px !important}}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; background: #0A0A0C; color: #F4F4F6; font-family: 'Inter', system-ui, sans-serif; font-size: 14px; overflow: hidden; --accent: {{accent}}">
+<svg aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0.03; z-index: 60"><filter id="ffnoise"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"></feTurbulence></filter><rect width="100%" height="100%" filter="url(#ffnoise)"></rect></svg>
+<div style="max-width: 1360px; margin: 0 auto; padding: 20px 40px 0">
+
+<header class="rise" style="position: sticky; top: 16px; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 24px; border-radius: 999px; background: rgba(255,255,255,0.05); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.08)">
+<a href="#overview" style="display: flex; flex-direction: column; text-decoration: none; color: #F4F4F6; line-height: 1">
+<span class="serif" style="font-style: italic; font-size: 27px; letter-spacing: -0.01em">Fluff Fund</span>
+<span class="mono" style="font-size: 9px; letter-spacing: 0.24em; color: #8A8F98; margin-top: 5px">PRIVATE RESERVE // 01</span>
+</a>
+<nav aria-label="Sections" class="hide-sm" style="display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.06)">
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+<sc-if value="{{n.active}}" hint-placeholder-val="{{false}}"><a href="{{n.href}}" onClick="{{n.pick}}" aria-current="true" style="padding: 10px 18px; border-radius: 999px; background: rgba(255,255,255,0.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); color: #F4F4F6; text-decoration: none; font-size: 13px; font-weight: 500">{{n.label}}</a></sc-if>
+<sc-if value="{{n.idle}}" hint-placeholder-val="{{true}}"><a href="{{n.href}}" onClick="{{n.pick}}" style="padding: 10px 18px; border-radius: 999px; color: #8A8F98; text-decoration: none; font-size: 13px; font-weight: 500">{{n.label}}</a></sc-if>
+</sc-for>
+</nav>
+<div style="display: flex; align-items: center; gap: 18px">
+<div style="display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8A8F98"><span class="live" style="width: 6px; height: 6px; border-radius: 50%; background: #10B981"></span>Safe to spend</span>
+<span class="mono" style="font-size: 17px; margin-top: 5px">{{safe}}</span>
+</div>
+<a href="#targets" class="btn" style="display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 22px; border-radius: 999px; background: var(--accent, #D4AF37); color: #0A0A0C; font-weight: 600; text-decoration: none; box-shadow: inset 0 1px 0 rgba(255,255,255,0.35)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New goal</a>
+</div>
+</header>
+
+<section id="overview" style="padding-top: 56px">
+<div class="card rise" onMouseMove="{{spot}}" style="border-radius: 32px; padding: 40px 40px 32px; animation-delay: 0.06s">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; flex-wrap: wrap">
+<div>
+<div style="font-size: 13px; color: #8A8F98">Total allocated capital</div>
+<div class="serif" aria-label="{{totalLabel}}" style="display: flex; align-items: flex-end; font-size: clamp(56px, 7.6vw, 112px); line-height: 1.05; letter-spacing: -0.03em; margin-top: 12px; white-space: nowrap">
+<span style="font-size: 0.4em; color: #8A8F98; margin-right: 0.2em; margin-bottom: 0.2em">Rs</span>
+<sc-for list="{{totalDigits}}" as="d" hint-placeholder-count="9">
+<sc-if value="{{d.isDigit}}" hint-placeholder-val="{{true}}"><span aria-hidden="true" style="display: inline-block; width: 0.56em; height: 1.05em; overflow: hidden; text-align: center"><span class="roll" style="display: flex; flex-direction: column; transform: translateY({{d.ty}}); transition-delay: {{d.delay}}"><span style="height: 1.05em">0</span><span style="height: 1.05em">1</span><span style="height: 1.05em">2</span><span style="height: 1.05em">3</span><span style="height: 1.05em">4</span><span style="height: 1.05em">5</span><span style="height: 1.05em">6</span><span style="height: 1.05em">7</span><span style="height: 1.05em">8</span><span style="height: 1.05em">9</span></span></span></sc-if>
+<sc-if value="{{d.isSep}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="display: inline-block; width: 0.22em; text-align: center">{{d.ch}}</span></sc-if>
+</sc-for>
+</div>
+</div>
+<div style="text-align: right">
+<div style="font-size: 13px; color: #8A8F98">Monthly savings velocity</div>
+<div class="serif" style="font-size: 52px; line-height: 1.05; margin-top: 10px; letter-spacing: -0.02em">{{velocity}}<span style="font-size: 20px; color: #8A8F98"> a month</span></div>
+<div style="font-size: 13px; color: #10B981; margin-top: 8px">{{velocityNote}}</div>
+</div>
+</div>
+<div onMouseMove="{{chartMove}}" onMouseLeave="{{chartLeave}}" role="img" aria-label="{{chartLabel}}" style="position: relative; height: 300px; margin-top: 44px; cursor: crosshair">
+<sc-for list="{{grid}}" as="gl" hint-placeholder-count="3"><div style="position: absolute; left: 0; right: 0; top: {{gl.top}}; border-top: 1px dashed rgba(255,255,255,0.07)"><span class="mono" style="position: absolute; right: 0; top: -18px; font-size: 10px; color: #8A8F98">{{gl.label}}</span></div></sc-for>
+<svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible">
+<path d="{{chartArea}}" fill="{{accent}}" fill-opacity="0.06"></path>
+<path class="draw" pathLength="1" d="{{chartLine}}" fill="none" stroke="{{accent}}" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+</svg>
+<sc-for list="{{markers}}" as="m" hint-placeholder-count="5">
+<div style="position: absolute; left: {{m.left}}; top: {{m.top}}; transform: translate(-50%, -50%); width: 11px; height: 11px; border-radius: 50%; background: #0A0A0C; border: 1.5px solid var(--accent, #D4AF37)"></div>
+<div style="position: absolute; left: {{m.left}}; top: {{m.labelTop}}; transform: translateX(-50%); font-size: 11px; color: #8A8F98; white-space: nowrap">{{m.label}}</div>
+</sc-for>
+<div style="position: absolute; top: -8px; bottom: 0; left: {{hover.left}}; width: 1px; background: linear-gradient(rgba(244,244,246,0), rgba(244,244,246,0.55) 30%, rgba(244,244,246,0.1)); pointer-events: none"></div>
+<div style="position: absolute; left: {{hover.left}}; top: {{hover.top}}; width: 13px; height: 13px; transform: translate(-50%, -50%); border-radius: 50%; background: #F4F4F6; box-shadow: 0 0 0 6px rgba(244,244,246,0.12); pointer-events: none"></div>
+<div style="position: absolute; left: {{hover.left}}; top: {{hover.tipTop}}; transform: translateX({{hover.tx}}); min-width: 184px; padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,0.06); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.12); pointer-events: none">
+<div class="mono" style="font-size: 11px; color: #8A8F98">{{hover.date}}</div>
+<div class="mono" style="font-size: 18px; margin-top: 4px">{{hover.value}}</div>
+<sc-if value="{{hover.hasEvent}}" hint-placeholder-val="{{true}}"><div style="font-size: 12px; color: var(--accent, #D4AF37); margin-top: 6px">{{hover.event}}</div></sc-if>
+</div>
+</div>
+<div style="position: relative; height: 18px; margin-top: 12px">
+<sc-for list="{{xLabels}}" as="xl" hint-placeholder-count="6"><span class="mono" style="position: absolute; left: {{xl.left}}; transform: translateX(-50%); font-size: 10px; color: #8A8F98; white-space: nowrap">{{xl.label}}</span></sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; border-top: 1px solid rgba(255,255,255,0.08)">
+<div style="padding: 18px 20px 0 0"><div style="font-size: 12px; color: #8A8F98">Next to fund</div><div style="margin-top: 6px; font-weight: 500">{{nextName}}</div><div class="mono" style="font-size: 12px; color: #8A8F98; margin-top: 2px">{{nextDate}}</div></div>
+<div style="padding: 18px 20px 0; border-left: 1px solid rgba(255,255,255,0.08)"><div style="font-size: 12px; color: #8A8F98">Goals funded</div><div class="mono" style="margin-top: 6px; font-size: 18px">{{fundedCount}}</div></div>
+<div style="padding: 18px 0 0 20px; border-left: 1px solid rgba(255,255,255,0.08)"><div style="font-size: 12px; color: #8A8F98">Interest earned this month</div><div class="mono" style="margin-top: 6px; font-size: 15px; color: #10B981">{{interestTotal}}</div></div>
+</div>
+</div>
+</section>
+
+<section id="targets">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 112px 0 26px; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 28px">
+<h2 class="serif h2" style="margin: 0; font-size: 72px; line-height: 0.95; letter-spacing: -0.02em">Purchase targets</h2>
+<p style="margin: 0; max-width: 360px; color: #8A8F98; font-size: 14px; line-height: 1.6">Star one goal as your Primary Focus and every unassigned rupee of surplus goes to it. Quick deposits come out of what is safe to spend.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="5">
+<article class="card span" onMouseMove="{{spot}}" style="grid-column: span {{c.span}}; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<span style="font-size: 12px; color: #8A8F98; padding: 5px 11px; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px">{{c.cat}}</span>
+<sc-if value="{{c.isPrimary}}" hint-placeholder-val="{{false}}"><span style="font-size: 12px; color: var(--accent, #D4AF37)">Primary focus</span></sc-if>
+</div>
+<button class="btn" onClick="{{c.togglePrimary}}" aria-pressed="{{c.isPrimary}}" aria-label="{{c.starLabel}}" disabled="{{c.funded}}" style="width: 44px; height: 44px; flex: none; border-radius: 50%; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="{{c.starFill}}" stroke="{{c.starStroke}}" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg></button>
+</div>
+<div>
+<h3 class="serif" style="margin: 0; font-size: {{c.nameSize}}; line-height: 1.02; letter-spacing: -0.01em">{{c.name}}</h3>
+<div style="margin-top: 8px; color: #8A8F98; font-size: 12px">Target <span class="mono">{{c.target}}</span></div>
+</div>
+<div role="progressbar" aria-label="{{c.progressLabel}}" aria-valuenow="{{c.pctNum}}" aria-valuemin="0" aria-valuemax="100" style="display: flex; gap: 3px; height: 10px">
+<sc-for list="{{c.segs}}" as="s" hint-placeholder-count="20"><span style="flex: 1; position: relative; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,0.07)"><span class="seg" style="position: absolute; top: 0; bottom: 0; left: 0; width: {{s.w}}; border-radius: 999px; background: var(--accent, #D4AF37); transition-delay: {{s.delay}}"></span></span></sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px">
+<span class="mono" style="font-size: 20px">{{c.saved}}</span>
+<span class="mono" style="font-size: 12px; color: #8A8F98">{{c.pct}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06); margin-top: auto">
+<div><div style="font-size: 12px; color: #8A8F98">Ready by</div><div class="mono" style="font-size: 14px; margin-top: 5px">{{c.eta}}</div><div class="mono" style="font-size: 12px; color: #8A8F98; margin-top: 2px">{{c.etaIn}}</div></div>
+<div style="text-align: right"><div style="font-size: 12px; color: #8A8F98">Each month</div><div class="mono" style="font-size: 14px; margin-top: 5px">{{c.rate}}</div><sc-if value="{{c.isPrimary}}" hint-placeholder-val="{{false}}"><div style="font-size: 12px; color: var(--accent, #D4AF37); margin-top: 3px">{{c.focusSplit}}</div></sc-if></div>
+</div>
+<sc-if value="{{c.open}}" hint-placeholder-val="{{true}}">
+<div style="position: relative; display: flex; gap: 8px; flex-wrap: wrap">
+<button class="btn mono" onClick="{{c.addSmall}}" disabled="{{c.disSmall}}" style="flex: 1 1 110px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); font-size: 13px; white-space: nowrap">+ Rs 10,000</button>
+<button class="btn mono" onClick="{{c.addLarge}}" disabled="{{c.disLarge}}" style="flex: 1 1 110px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); font-size: 13px; white-space: nowrap">+ Rs 50,000</button>
+<sc-if value="{{c.ghostA}}" hint-placeholder-val="{{false}}"><span class="ghost mono" style="position: absolute; right: 18px; top: -22px; font-size: 13px; color: #10B981; pointer-events: none">{{c.ghostText}}</span></sc-if>
+<sc-if value="{{c.ghostB}}" hint-placeholder-val="{{false}}"><span class="ghost mono" style="position: absolute; right: 18px; top: -22px; font-size: 13px; color: #10B981; pointer-events: none">{{c.ghostText}}</span></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{c.funded}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; gap: 8px; align-items: center"><span style="flex: 1; font-size: 13px; color: var(--accent, #D4AF37)">Fully funded</span><button class="btn" onClick="{{c.purchase}}" style="height: 44px; padding: 0 18px; border-radius: 999px; border: none; background: var(--accent, #D4AF37); color: #0A0A0C; font-weight: 600">Mark purchased</button></div>
+</sc-if>
+</article>
+</sc-for>
+<sc-if value="{{showNewSlot}}" hint-placeholder-val="{{true}}">
+<a href="#targets" class="span" style="grid-column: span {{newSpan}}; min-height: 280px; border-radius: 24px; border: 1px dashed rgba(255,255,255,0.14); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #8A8F98; text-decoration: none"><span style="width: 52px; height: 52px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.14); display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span><span class="serif" style="font-size: 26px; color: #F4F4F6">Something worth waiting for</span><span style="font-size: 13px">Add a purchase target</span></a>
+</sc-if>
+</div>
+</section>
+
+<section id="cashflow">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 112px 0 26px; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 28px">
+<h2 class="serif h2" style="margin: 0; font-size: 72px; line-height: 0.95; letter-spacing: -0.02em">Cashflow</h2>
+<p style="margin: 0; max-width: 360px; color: #8A8F98; font-size: 14px; line-height: 1.6">Every leak you plug goes to your Primary Focus. The ledger shows how many days each one buys back.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px">
+<div class="card span" onMouseMove="{{spot}}" style="grid-column: span 7; padding: 28px 28px 22px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+<div><h3 class="serif" style="margin: 0; font-size: 34px; line-height: 1">Leak analyzer</h3><div style="font-size: 13px; color: #8A8F98; margin-top: 6px">Discretionary spending over the last three weeks</div></div>
+<div role="group" aria-label="Filter spending" style="display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.06)">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="3">
+<sc-if value="{{f.active}}" hint-placeholder-val="{{false}}"><button onClick="{{f.pick}}" aria-pressed="true" style="height: 36px; padding: 0 14px; border-radius: 999px; border: none; background: rgba(255,255,255,0.1); font-size: 12px; font-weight: 500">{{f.label}} <span class="mono" style="color: #8A8F98">{{f.count}}</span></button></sc-if>
+<sc-if value="{{f.idle}}" hint-placeholder-val="{{true}}"><button onClick="{{f.pick}}" aria-pressed="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: none; background: transparent; color: #8A8F98; font-size: 12px; font-weight: 500">{{f.label}} <span class="mono">{{f.count}}</span></button></sc-if>
+</sc-for>
+</div>
+</div>
+<div style="margin-top: 18px">
+<sc-for list="{{ledger}}" as="r" hint-placeholder-count="8">
+<div style="display: grid; grid-template-columns: 56px minmax(0, 1fr) 116px 172px; align-items: center; gap: 14px; min-height: 60px; border-bottom: 1px solid rgba(255,255,255,0.06)">
+<span class="mono" style="font-size: 12px; color: #8A8F98">{{r.date}}</span>
+<div style="min-width: 0; opacity: {{r.dim}}"><div style="font-weight: 500; text-decoration: {{r.strike}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.merchant}}</div><div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8A8F98; margin-top: 3px"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.note}}</span><span style="flex: none; font-size: 11px; padding: 1px 7px; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px">{{r.kindLabel}}</span></div></div>
+<span class="mono" style="text-align: right; text-decoration: {{r.strike}}; opacity: {{r.dim}}">{{r.amount}}</span>
+<div style="display: flex; justify-content: flex-end">
+<sc-if value="{{r.redirected}}" hint-placeholder-val="{{false}}"><button onClick="{{r.toggle}}" aria-label="{{r.undoLabel}}" class="btn" style="height: 36px; padding: 0 12px; border-radius: 999px; border: none; background: rgba(16,185,129,0.12); color: #10B981; font-size: 12px; white-space: nowrap">{{r.gain}} sooner, undo</button></sc-if>
+<sc-if value="{{r.canRedirect}}" hint-placeholder-val="{{true}}"><button onClick="{{r.toggle}}" disabled="{{r.noPrimary}}" class="btn" style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: transparent; font-size: 12px; white-space: nowrap">Redirect <span class="mono" style="color: #10B981">{{r.preview}}</span></button></sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 16px; padding-top: 16px; font-size: 13px; color: #8A8F98; flex-wrap: wrap"><span>{{redirectSummary}}</span><span class="mono" style="color: #10B981">{{redirectGain}}</span></div>
+</div>
+
+<div class="card span" onMouseMove="{{spot}}" style="grid-column: span 5; padding: 28px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px">
+<div><h3 class="serif" style="margin: 0; font-size: 34px; line-height: 1">Surplus split</h3><div style="font-size: 13px; color: #8A8F98; margin-top: 6px">Where each month's surplus goes</div></div>
+<div style="text-align: right"><div class="mono" style="font-size: 22px">{{surplus}}</div><div style="font-size: 12px; color: #8A8F98">a month</div></div>
+</div>
+<div>
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #8A8F98; margin-bottom: 8px"><span>Net income</span><span class="mono">{{income}}</span></div>
+<div style="display: flex; gap: 3px; height: 34px">
+<sc-for list="{{incomeBar}}" as="b" hint-placeholder-count="3"><div style="flex: {{b.flex}}; border-radius: 8px; background: {{b.bg}}; display: flex; align-items: center; padding: 0 10px; overflow: hidden"><span style="font-size: 11px; color: {{b.fg}}; white-space: nowrap">{{b.label}}</span></div></sc-for>
+</div>
+<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 48px"><path d="{{funnel}}" fill="{{accent}}" fill-opacity="0.1"></path><path d="{{funnelEdge}}" fill="none" stroke="{{accent}}" stroke-opacity="0.45" stroke-width="0.4" stroke-dasharray="1 1"></path></svg>
+<div style="display: flex; gap: 3px; height: 34px">
+<sc-for list="{{splitBar}}" as="b" hint-placeholder-count="6"><div style="flex: {{b.flex}}; border-radius: 8px; background: {{b.bg}}"></div></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{splitRows}}" as="sr" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.05)"><span style="width: 10px; height: 10px; border-radius: 3px; background: {{sr.bg}}; flex: none"></span><span style="flex: 1; font-size: 13px">{{sr.name}}</span><span class="mono" style="font-size: 13px">{{sr.amount}}</span><span class="mono" style="font-size: 11px; color: #8A8F98; width: 40px; text-align: right">{{sr.pct}}</span></div>
+</sc-for>
+</div>
+<a href="#targets" class="btn" style="margin-top: auto; height: 48px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center; color: #F4F4F6; text-decoration: none; font-weight: 500">Adjust allocation</a>
+</div>
+</div>
+</section>
+
+<section id="vaults">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 112px 0 26px; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 28px">
+<h2 class="serif h2" style="margin: 0; font-size: 72px; line-height: 0.95; letter-spacing: -0.02em">Vaults</h2>
+<p style="margin: 0; max-width: 360px; color: #8A8F98; font-size: 14px; line-height: 1.6">Where the money actually sleeps. Seal a vault to keep its cash out of what is safe to spend. Breaking a seal takes a two-second hold.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; align-items: start">
+<sc-for list="{{vaults}}" as="v" hint-placeholder-count="4">
+<div class="card span" onMouseMove="{{spot}}" style="grid-column: span 3; overflow: hidden; border-radius: 20px">
+<div style="padding: 22px; background: repeating-linear-gradient(90deg, rgba(255,255,255,0.012) 0 1px, rgba(255,255,255,0) 1px 3px)">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px">
+<div><div style="font-size: 12px; color: #8A8F98">{{v.kind}}</div><h3 class="serif" style="margin: 6px 0 0; font-size: 28px; line-height: 1.02">{{v.name}}</h3></div>
+<span class="mono" style="font-size: 11px; color: #8A8F98; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 9px; white-space: nowrap">{{v.apy}}</span>
+</div>
+<div style="margin-top: 22px; padding: 16px; border-radius: 12px; background: #0D0D10; box-shadow: inset 0 1px 0 rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,255,255,0.05)">
+<div class="mono" style="font-size: 20px">{{v.total}}</div>
+<div class="mono" style="font-size: 13px; color: #10B981; margin-top: 8px">{{v.interest}}</div>
+<div style="font-size: 12px; color: #8A8F98; margin-top: 2px">Interest earned this month</div>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 18px; min-height: 64px">
+<sc-if value="{{v.sealed}}" hint-placeholder-val="{{false}}">
+<div class="stamp" aria-label="Sealed" style="width: 56px; height: 56px; flex: none; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #F0D77A, {{accent}} 45%, #8C6F12 100%); box-shadow: 0 6px 18px -6px rgba(212,175,55,0.6), inset 0 0 0 4px rgba(0,0,0,0.12); transform: rotate(-8deg)"><span class="serif" style="font-style: italic; font-size: 24px; color: #3A2C05">ff</span></div>
+<button onMouseDown="{{v.holdStart}}" onMouseUp="{{v.holdEnd}}" onMouseLeave="{{v.holdEnd}}" onTouchStart="{{v.holdStart}}" onTouchEnd="{{v.holdEnd}}" onKeyDown="{{v.keyDown}}" onKeyUp="{{v.holdEnd}}" style="position: relative; flex: 1; height: 48px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap">
+<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(-90deg); flex: none"><circle cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="2"></circle><circle class="{{v.ringClass}}" cx="12" cy="12" r="9" fill="none" stroke="{{accent}}" stroke-width="2" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"></circle></svg>Hold to break seal</button>
+</sc-if>
+<sc-if value="{{v.unsealed}}" hint-placeholder-val="{{true}}"><button class="btn" onClick="{{v.seal}}" style="flex: 1; height: 48px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: transparent; font-size: 12px">Seal vault</button></sc-if>
+<button class="btn" onClick="{{v.toggleOpen}}" aria-expanded="{{v.isOpen}}" aria-label="{{v.openLabel}}" style="width: 48px; height: 48px; flex: none; border-radius: 50%; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: rotate({{v.chev}}); transition: transform .4s"><path d="M6 9l6 6 6-6"></path></svg></button>
+</div>
+</div>
+<sc-if value="{{v.isOpen}}" hint-placeholder-val="{{false}}">
+<div style="padding: 18px 22px 22px; background: #0E0E11; border-top: 1px solid rgba(255,255,255,0.06); box-shadow: inset 0 10px 18px -12px rgba(0,0,0,0.9)">
+<div style="display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden">
+<sc-for list="{{v.parts}}" as="p" hint-placeholder-count="3"><span style="flex: {{p.flex}}; background: {{p.bg}}"></span></sc-for>
+</div>
+<sc-for list="{{v.parts}}" as="p" hint-placeholder-count="3"><div style="display: flex; justify-content: space-between; gap: 10px; padding: 9px 0 0; font-size: 12px"><span style="display: flex; align-items: center; gap: 8px; color: #8A8F98"><span style="width: 8px; height: 8px; border-radius: 2px; background: {{p.bg}}"></span>{{p.name}}</span><span class="mono">{{p.amount}}</span></div></sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+
+<footer style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; flex-wrap: wrap; margin-top: 120px; padding: 40px 0 56px; border-top: 1px solid rgba(255,255,255,0.08)">
+<div><div class="serif" style="font-size: 44px; line-height: 1.05; letter-spacing: -0.01em; max-width: 620px">A private reserve for things worth waiting for.</div><div style="font-size: 13px; color: #8A8F98; margin-top: 14px">Data stays in this browser. Nothing is sent anywhere.</div></div>
+<button class="btn" onClick="{{reset}}" style="height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: transparent; color: #8A8F98; font-size: 13px">Reset demo data</button>
+</footer>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#D4AF37","options":["#D4AF37","#10B981"]},"$preview":{"width":1440,"height":4000}}'>
+const MO = 30.436875;
+const INCOME = 850000, FIXED = 452000, IMPULSE_AVG = 95000;
+const SMALL = 10000, LARGE = 50000;
+const GOALS = [
+  { id: 'leica', name: 'Leica Q3 Camera', short: 'Leica Q3', cat: 'Equipment', target: 2150000, saved: 1985000, alloc: 40000, vault: 'fd' },
+  { id: 'tokyo', name: 'Tokyo Sabbatical Fund', short: 'Tokyo', cat: 'Travel', target: 3200000, saved: 2150000, alloc: 65000, vault: 'tb' },
+  { id: 'reserve', name: 'Emergency Liquidity Reserve', short: 'Reserve', cat: 'Reserve', target: 3600000, saved: 2880000, alloc: 60000, vault: 'fd' },
+  { id: 'embody', name: 'Herman Miller Embody', short: 'Embody', cat: 'Workspace', target: 780000, saved: 552000, alloc: 25000, vault: 'fd' },
+  { id: 'op1', name: 'Teenage Engineering OP-1 Field', short: 'OP-1', cat: 'Studio', target: 720000, saved: 380000, alloc: 18000, vault: 'mm' }
+];
+const VAULTS = [
+  { id: 'buf', name: 'Everyday Buffer', kind: 'Savings account', apy: 0.03, cash: 285000 },
+  { id: 'fd', name: 'Fixed Deposit Reserve', kind: 'Fixed deposit', apy: 0.085, cash: 120000 },
+  { id: 'tb', name: 'Treasury Bill Ladder', kind: 'Treasury bills', apy: 0.079, cash: 400000 },
+  { id: 'mm', name: 'Money Market Fund', kind: 'Unit trust', apy: 0.0875, cash: 75000 }
+];
+const LEDGER = [
+  { id: 'daraz', merchant: 'Daraz', note: 'Noise-cancelling earbuds', kind: 'impulse', amt: 42000, ago: 2 },
+  { id: 'netflix', merchant: 'Netflix', note: 'Premium plan', kind: 'recurring', amt: 2990, ago: 3 },
+  { id: 'pickme', merchant: 'PickMe Food', note: 'Late dinner', kind: 'impulse', amt: 4650, ago: 4 },
+  { id: 'gym', merchant: 'Fitness club', note: 'Monthly membership', kind: 'recurring', amt: 18500, ago: 5 },
+  { id: 'odel', merchant: 'ODEL', note: 'Linen shirt', kind: 'impulse', amt: 14800, ago: 7 },
+  { id: 'adobe', merchant: 'Adobe Creative Cloud', note: 'All apps', kind: 'recurring', amt: 17900, ago: 9 },
+  { id: 'bar', merchant: 'Cocktail bar', note: 'Friday tab', kind: 'impulse', amt: 11200, ago: 11 },
+  { id: 'youtube', merchant: 'YouTube Premium', note: 'Family plan', kind: 'recurring', amt: 1890, ago: 12 },
+  { id: 'icloud', merchant: 'iCloud+', note: '2 TB', kind: 'recurring', amt: 2950, ago: 14 },
+  { id: 'lounge', merchant: 'Airport lounge', note: 'Day pass', kind: 'impulse', amt: 9900, ago: 16 },
+  { id: 'coffee', merchant: 'Coffee subscription', note: 'Two bags', kind: 'recurring', amt: 6800, ago: 17 },
+  { id: 'wine', merchant: 'Wine club', note: 'Two bottles', kind: 'recurring', amt: 12400, ago: 18 },
+  { id: 'apple', merchant: 'Apple reseller', note: 'MagSafe charger', kind: 'impulse', amt: 16500, ago: 20 },
+  { id: 'spotify', merchant: 'Spotify', note: 'Premium', kind: 'recurring', amt: 749, ago: 21 }
+];
+const NAV = [['overview', 'Overview'], ['targets', 'Purchase Targets'], ['cashflow', 'Cashflow'], ['vaults', 'Vaults']];
+const SHADES = [1, 0.72, 0.5, 0.34, 0.22, 0.14, 0.1, 0.08];
+const NB = ' ';
+
+function money(n, dp, sign) { const d = dp || 0; const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); return (n < 0 ? '−' : sign ? '+' : '') + 'Rs' + NB + s; }
+function compact(n) { if (n >= 1000000) { const m = (n / 1000000).toFixed(1).replace(/\.0$/, ''); return 'Rs' + NB + m + 'M'; } return 'Rs' + NB + Math.round(n / 1000) + 'k'; }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function longDate(d) { return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+function shortDate(d) { return d.getDate() + ' ' + MONTHS[d.getMonth()]; }
+function monthLabel(d) { return MONTHS[d.getMonth()] + ' ’' + String(d.getFullYear()).slice(2); }
+function daysText(n) { return n + (n === 1 ? ' day' : ' days'); }
+function addDays(days) { return new Date(Date.now() + days * 86400000); }
+function digits(str, mounted) {
+  return str.split('').map((ch, i) => /\d/.test(ch)
+    ? { isDigit: true, isSep: false, ty: mounted ? (-1.05 * Number(ch)) + 'em' : '0em', delay: (i * 0.06) + 's', ch }
+    : { isDigit: false, isSep: true, ch });
+}
+function monotone(pts) {
+  const n = pts.length, m = [], t = [];
+  for (let i = 0; i < n - 1; i++) m[i] = (pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]);
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = 'M' + pts[0][0].toFixed(2) + ',' + pts[0][1].toFixed(2);
+  for (let i = 0; i < n - 1; i++) {
+    const h = (pts[i + 1][0] - pts[i][0]) / 3;
+    d += ' C' + (pts[i][0] + h).toFixed(2) + ',' + (pts[i][1] + t[i] * h).toFixed(2) + ' ' + (pts[i + 1][0] - h).toFixed(2) + ',' + (pts[i + 1][1] - t[i + 1] * h).toFixed(2) + ' ' + pts[i + 1][0].toFixed(2) + ',' + pts[i + 1][1].toFixed(2);
+  }
+  return d;
+}
+function seed() {
+  const saved = {}; GOALS.forEach(g => { saved[g.id] = g.saved; });
+  const cash = {}; VAULTS.forEach(v => { cash[v.id] = v.cash; });
+  return { saved, cash, sealed: { tb: true }, primary: 'leica', redirected: {}, removed: {}, filter: 'all', nav: 'overview', hoverT: null, last: null, n: 0, open: 'fd', holding: null };
+}
+
+class Component extends DCLogic {
+  S() { return Object.assign(seed(), this.state || {}); }
+  componentDidMount() {
+    this.setState({ now: Date.now() });
+    this._mountT = setTimeout(() => this.setState({ mounted: true }), 150);
+    this._tick = setInterval(() => this.setState({ now: Date.now() }), 1000);
+  }
+  componentWillUnmount() { clearInterval(this._tick); clearTimeout(this._mountT); clearTimeout(this._holdT); }
+
+  calc(st, red) {
+    const r = red || st.redirected;
+    const goals = GOALS.filter(g => !st.removed[g.id]).map(g => Object.assign({}, g, { saved: st.saved[g.id] }));
+    const recurring = LEDGER.filter(l => l.kind === 'recurring' && !r[l.id]).reduce((a, l) => a + l.amt, 0);
+    const surplus = INCOME - FIXED - recurring - IMPULSE_AVG;
+    goals.forEach(g => { g.funded = g.saved >= g.target; g.alloc2 = g.funded ? 0 : g.alloc; });
+    const allocSum = goals.reduce((a, g) => a + g.alloc2, 0);
+    const leftover = Math.max(0, surplus - allocSum);
+    const lump = LEDGER.filter(l => l.kind === 'impulse' && r[l.id]).reduce((a, l) => a + l.amt, 0);
+    const pg = goals.find(g => g.id === st.primary && !g.funded);
+    const primary = pg ? pg.id : null;
+    goals.forEach(g => {
+      g.isPrimary = g.id === primary;
+      g.rate = g.alloc2 + (g.isPrimary ? leftover : 0);
+      g.boost = g.isPrimary ? lump : 0;
+      const rem = g.target - g.saved - g.boost;
+      g.days = g.funded ? 0 : rem <= 0 ? 0 : g.rate > 0 ? rem / g.rate * MO : Infinity;
+    });
+    return { goals, surplus, allocSum, leftover, lump, primary, recurring };
+  }
+  safeOf(st) { return VAULTS.reduce((a, v) => a + (st.sealed[v.id] ? 0 : st.cash[v.id]), 0); }
+  fund(id, amt) {
+    const st = this.S();
+    const g = GOALS.find(x => x.id === id);
+    const amount = Math.min(amt, g.target - st.saved[id]);
+    if (amount <= 0 || this.safeOf(st) < amount) return;
+    const cash = Object.assign({}, st.cash);
+    const order = [g.vault, 'buf'].concat(VAULTS.map(v => v.id).sort((a, b) => cash[b] - cash[a]));
+    let need = amount; const seen = {};
+    order.forEach(v => { if (seen[v] || st.sealed[v] || need <= 0) return; seen[v] = 1; const take = Math.min(cash[v], need); cash[v] -= take; need -= take; });
+    this.setState({ saved: Object.assign({}, st.saved, { [id]: st.saved[id] + amount }), cash, last: id, lastAmt: amount, n: st.n + 1 });
+  }
+
+  renderVals() {
+    const st = this.S();
+    const mounted = !!st.mounted;
+    const now = st.now || Date.now();
+    const accent = this.props.accent ?? '#D4AF37';
+    const C = this.calc(st);
+    const active = C.goals;
+    const safe = this.safeOf(st);
+    const total = active.reduce((a, g) => a + g.saved, 0);
+    const velocity = active.reduce((a, g) => a + (g.funded ? 0 : g.rate), 0);
+    const pGoal = active.find(g => g.isPrimary);
+
+    const d0 = new Date(now); const monthStart = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime();
+    const secs = (now - monthStart) / 1000;
+    const vaultTotals = {}; VAULTS.forEach(v => { vaultTotals[v.id] = st.cash[v.id] + active.filter(g => g.vault === v.id).reduce((a, g) => a + g.saved, 0); });
+    const interestOf = v => vaultTotals[v.id] * v.apy * secs / (365 * 86400);
+    const interestTotal = VAULTS.reduce((a, v) => a + interestOf(v), 0);
+
+    const finite = active.filter(g => !g.funded && isFinite(g.days)).map(g => g.days);
+    const horizon = Math.min(60 * MO, Math.max(6 * MO, finite.length ? Math.max.apply(null, finite) * 1.1 : 12 * MO));
+    const P = t => active.reduce((a, g) => a + Math.min(g.target, g.saved + g.boost + g.rate * t / MO), 0);
+    const N = 60, samples = [];
+    for (let i = 0; i < N; i++) { const t = horizon * i / (N - 1); samples.push([t, P(t)]); }
+    const vMax = samples[N - 1][1], vMin = samples[0][1];
+    const yMin = Math.floor(vMin * 0.85 / 500000) * 500000, yMax = Math.ceil(vMax * 1.08 / 500000) * 500000;
+    const X = t => t / horizon * 1000, Y = v => 300 - (v - yMin) / (yMax - yMin) * 300;
+    const line = monotone(samples.map(p => [X(p[0]), Y(p[1])]));
+    const area = line + ' L1000,300 L0,300 Z';
+    const pctX = t => (t / horizon * 100).toFixed(3) + '%';
+    const pctY = v => ((1 - (v - yMin) / (yMax - yMin)) * 100).toFixed(3) + '%';
+    const mk = active.filter(g => !g.funded && isFinite(g.days) && g.days <= horizon).sort((a, b) => a.days - b.days);
+    const markers = mk.map((g, i) => {
+      const v = P(g.days); const topPct = (1 - (v - yMin) / (yMax - yMin)) * 100;
+      return { t: g.days, name: g.short, left: pctX(g.days), top: pctY(v), label: g.short, labelTop: 'calc(' + topPct.toFixed(2) + '% ' + (i % 2 ? '+ 12px' : '- 28px') + ')' };
+    });
+    this._chart = { horizon, markers };
+    const ht = st.hoverT != null ? st.hoverT : (pGoal && isFinite(pGoal.days) ? pGoal.days : horizon * 0.3);
+    const hv = P(ht);
+    const hEvent = markers.find(m => Math.abs(m.t - ht) < 0.5);
+    const hLeft = ht / horizon;
+    const grid = [0.25, 0.5, 0.75].map(f => ({ top: (f * 100) + '%', label: compact(yMax - f * (yMax - yMin)) }));
+    const xLabels = [];
+    for (let k = 1; k * 3 * MO < horizon * 0.97; k++) { const t = k * 3 * MO; xLabels.push({ left: pctX(t), label: monthLabel(addDays(t)) }); }
+
+    const ordered = active.slice().sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
+    const spans = pGoal ? [6, 3, 3, 4, 4, 4, 4, 4] : [4, 4, 4, 4, 4, 4, 4, 4];
+    const cards = ordered.map((g, i) => {
+      const pct = Math.min(1, g.saved / g.target);
+      const segs = [];
+      for (let s = 0; s < 20; s++) { const f = Math.max(0, Math.min(1, pct * 20 - s)); segs.push({ w: mounted ? (f * 100).toFixed(1) + '%' : '0%', delay: (s * 0.03) + 's' }); }
+      const remaining = g.target - g.saved;
+      const ghost = st.last === g.id && st.n > 0;
+      return {
+        span: spans[i] || 4, name: g.name, cat: g.cat, target: money(g.target), saved: money(g.saved),
+        nameSize: g.isPrimary ? '52px' : '30px', pct: Math.round(pct * 100) + '%', pctNum: Math.round(pct * 100), segs,
+        progressLabel: g.name + ' progress', isPrimary: g.isPrimary, funded: g.funded, open: !g.funded,
+        starFill: g.isPrimary ? accent : 'none', starStroke: g.isPrimary ? accent : '#8A8F98',
+        starLabel: g.isPrimary ? 'Remove Primary Focus from ' + g.name : 'Make ' + g.name + ' your Primary Focus',
+        eta: g.funded ? 'Now' : isFinite(g.days) ? longDate(addDays(g.days)) : 'Not scheduled',
+        etaIn: g.funded ? 'Ready to buy' : isFinite(g.days) ? 'in ' + (g.days / MO).toFixed(1) + ' mo' : 'No monthly amount',
+        rate: money(g.rate), focusSplit: money(g.alloc2) + ' plus ' + money(C.leftover) + ' leftover',
+        addSmall: () => this.fund(g.id, SMALL), addLarge: () => this.fund(g.id, LARGE),
+        disSmall: safe < Math.min(SMALL, remaining), disLarge: safe < Math.min(LARGE, remaining),
+        ghostA: ghost && st.n % 2 === 0, ghostB: ghost && st.n % 2 === 1, ghostText: money(st.lastAmt || 0, 0, true),
+        togglePrimary: () => this.setState({ primary: st.primary === g.id ? null : g.id }),
+        purchase: () => this.setState({ removed: Object.assign({}, st.removed, { [g.id]: true }), primary: st.primary === g.id ? null : st.primary })
+      };
+    });
+    const used = cards.reduce((a, c) => a + c.span, 0) % 12;
+
+    const pDays = red => { const c = this.calc(st, red); const p = c.goals.find(g => g.isPrimary); return p ? p.days : null; };
+    const counts = { all: LEDGER.length, recurring: LEDGER.filter(l => l.kind === 'recurring').length, impulse: LEDGER.filter(l => l.kind === 'impulse').length };
+    const filters = [['all', 'All'], ['recurring', 'Recurring'], ['impulse', 'Impulse']].map(f => ({ label: f[1], count: counts[f[0]], active: st.filter === f[0], idle: st.filter !== f[0], pick: () => this.setState({ filter: f[0] }) }));
+    const ledger = LEDGER.filter(l => st.filter === 'all' || l.kind === st.filter).map(l => {
+      const on = !!st.redirected[l.id];
+      const without = Object.assign({}, st.redirected); delete without[l.id];
+      const a = pDays(without), b = pDays(Object.assign({}, st.redirected, { [l.id]: true }));
+      const gain = a != null && b != null && isFinite(a) && isFinite(b) ? Math.round(a - b) : null;
+      return {
+        date: shortDate(addDays(-l.ago)), merchant: l.merchant, note: l.note,
+        kindLabel: l.kind === 'recurring' ? 'Monthly' : 'One-off', amount: money(l.amt, 2),
+        redirected: on, canRedirect: !on, noPrimary: !pGoal, strike: on ? 'line-through' : 'none', dim: on ? 0.45 : 1,
+        gain: gain != null ? daysText(gain) : '', preview: pGoal && gain != null ? daysText(gain) : '',
+        undoLabel: 'Undo redirect of ' + l.merchant,
+        toggle: () => { if (!pGoal && !on) return; const next = Object.assign({}, st.redirected); if (on) delete next[l.id]; else next[l.id] = true; this.setState({ redirected: next }); }
+      };
+    });
+    const redMonthly = LEDGER.filter(l => l.kind === 'recurring' && st.redirected[l.id]).reduce((a, l) => a + l.amt, 0);
+    const baseDays = pDays(st.redirected), noneDays = pDays({});
+    const totalGain = baseDays != null && noneDays != null && isFinite(baseDays) && isFinite(noneDays) ? Math.round(noneDays - baseDays) : 0;
+    let redirectSummary = 'Set a Primary Focus to redirect leaks.';
+    if (pGoal) {
+      const parts = [];
+      if (redMonthly) parts.push(money(redMonthly) + ' a month');
+      if (C.lump) parts.push(money(C.lump) + ' once');
+      redirectSummary = parts.length ? 'Redirecting ' + parts.join(' and ') + ' brings ' + pGoal.short + ' closer.' : 'Redirect a leak to bring ' + pGoal.short + ' closer.';
+    }
+    const redirectGain = totalGain > 0 ? daysText(totalGain) + ' sooner' : '';
+
+    const discretionary = C.recurring + IMPULSE_AVG;
+    const incomeBar = [
+      { flex: FIXED, bg: 'rgba(255,255,255,0.08)', fg: '#8A8F98', label: 'Fixed ' + money(FIXED) },
+      { flex: discretionary, bg: 'rgba(255,255,255,0.15)', fg: '#C9CCD2', label: 'Discretionary' },
+      { flex: C.surplus, bg: accent, fg: '#0A0A0C', label: 'Surplus' }
+    ];
+    const sx = (FIXED + discretionary) / INCOME * 100;
+    const splitGoals = ordered.filter(g => !g.funded);
+    const splitRows = splitGoals.map((g, i) => ({ name: g.short, amount: money(g.alloc2), pct: Math.round(g.alloc2 / C.surplus * 100) + '%', bg: 'color-mix(in srgb, ' + accent + ' ' + Math.round(SHADES[i] * 100) + '%, #1c1c20)', flex: g.alloc2 }));
+    splitRows.push({ name: pGoal ? 'Leftover for ' + pGoal.short : 'Unassigned', amount: money(C.leftover), pct: Math.round(C.leftover / C.surplus * 100) + '%', bg: 'repeating-linear-gradient(135deg, ' + accent + ' 0 3px, rgba(0,0,0,0) 3px 6px)', flex: C.leftover });
+
+    const vaults = VAULTS.map(v => {
+      const inside = active.filter(g => g.vault === v.id);
+      const parts = inside.map((g, j) => ({ name: g.short, amount: money(g.saved), flex: g.saved, bg: 'color-mix(in srgb, ' + accent + ' ' + Math.round(SHADES[j] * 100) + '%, #1c1c20)' }));
+      parts.push({ name: 'Free cash', amount: money(st.cash[v.id]), flex: Math.max(st.cash[v.id], 1), bg: 'rgba(255,255,255,0.18)' });
+      const sealed = !!st.sealed[v.id];
+      const isOpen = st.open === v.id;
+      const unseal = () => { this.setState({ sealed: Object.assign({}, this.S().sealed, { [v.id]: false }), holding: null }); };
+      const holdStart = () => { clearTimeout(this._holdT); this.setState({ holding: v.id }); this._holdT = setTimeout(unseal, 2000); };
+      const holdEnd = () => { clearTimeout(this._holdT); if (this.S().holding) this.setState({ holding: null }); };
+      return {
+        name: v.name, kind: v.kind, apy: (v.apy * 100).toFixed(2) + '% a year', total: money(vaultTotals[v.id]),
+        interest: money(interestOf(v), 6, true), sealed, unsealed: !sealed, isOpen, parts,
+        chev: isOpen ? '180deg' : '0deg', openLabel: (isOpen ? 'Hide what is inside ' : 'Show what is inside ') + v.name,
+        ringClass: st.holding === v.id ? 'holding' : '',
+        seal: () => this.setState({ sealed: Object.assign({}, st.sealed, { [v.id]: true }) }),
+        toggleOpen: () => this.setState({ open: isOpen ? null : v.id }),
+        holdStart, holdEnd, keyDown: e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); holdStart(); } }
+      };
+    });
+
+    const next = active.filter(g => !g.funded && isFinite(g.days)).sort((a, b) => a.days - b.days)[0];
+    return {
+      accent,
+      nav: NAV.map(n => ({ href: '#' + n[0], label: n[1], active: st.nav === n[0], idle: st.nav !== n[0], pick: () => this.setState({ nav: n[0] }) })),
+      safe: money(safe),
+      spot: e => { const el = e.currentTarget; const r = el.getBoundingClientRect(); el.style.setProperty('--x', (e.clientX - r.left) + 'px'); el.style.setProperty('--y', (e.clientY - r.top) + 'px'); },
+      totalDigits: digits(Math.round(total).toLocaleString('en-US'), mounted), totalLabel: 'Total allocated capital ' + money(total),
+      velocity: money(velocity), velocityNote: pGoal ? money(C.leftover) + ' a month goes to ' + pGoal.short : 'Star a goal to put the leftover to work',
+      nextName: next ? next.name : 'Nothing scheduled', nextDate: next ? longDate(addDays(next.days)) : '', fundedCount: active.filter(g => g.funded).length + ' of ' + active.length,
+      interestTotal: money(interestTotal, 6, true),
+      chartLabel: 'Projected savings rising from ' + money(vMin) + ' to ' + money(vMax) + ' over ' + Math.round(horizon / MO) + ' months',
+      chartLine: line, chartArea: area, grid, xLabels, markers,
+      hover: { left: (hLeft * 100).toFixed(3) + '%', top: pctY(hv), tipTop: 'calc(' + pctY(hv) + ' - 112px)', tx: hLeft > 0.62 ? 'calc(-100% - 16px)' : '16px', date: longDate(addDays(ht)), value: money(hv), hasEvent: !!hEvent, event: hEvent ? hEvent.name + ' fully funded' : '' },
+      chartMove: e => {
+        const r = e.currentTarget.getBoundingClientRect(); const x = Math.max(0, Math.min(r.width, e.clientX - r.left));
+        const ch = this._chart; let t;
+        const near = ch.markers.find(m => Math.abs(m.t / ch.horizon * r.width - x) < 24);
+        if (near) t = near.t; else t = Math.round(x / r.width * 59) / 59 * ch.horizon;
+        if (t !== this.S().hoverT) this.setState({ hoverT: t });
+      },
+      chartLeave: () => this.setState({ hoverT: null }),
+      cards, showNewSlot: cards.length < 8, newSpan: used === 0 ? 12 : 12 - used,
+      filters, ledger, redirectSummary, redirectGain,
+      surplus: money(C.surplus), income: money(INCOME), incomeBar,
+      funnel: 'M' + sx.toFixed(2) + ',0 L100,0 L100,40 L0,40 Z', funnelEdge: 'M' + sx.toFixed(2) + ',0 L0,40',
+      splitBar: splitRows.map(r => ({ flex: Math.max(r.flex, 1), bg: r.bg })), splitRows,
+      vaults,
+      reset: () => this.setState(Object.assign(seed(), { mounted: true, now: Date.now() }))
+    };
+  }
+}
+</script>
+</body>
+</html>
