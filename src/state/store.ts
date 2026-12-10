@@ -1,0 +1,291 @@
+import { useMemo } from 'react';
+import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import {
+  applyDeposit,
+  applyFundedRules,
+  clampAllocation,
+  computeModel,
+  deriveShortName,
+  MAX_ACTIVE_GOALS,
+  planDeposit,
+  surplusCents,
+  trimAllocations,
+} from '../lib/finance';
+import { formatMoney, type Cents } from '../lib/money';
+import { createSeedState } from '../lib/seed';
+import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
+
+export interface UiState {
+  drawer: { open: boolean; tab: 'allocate' | 'new'; focusGoalId: string | null };
+  openVaultId: string | null;
+  highlightGoalId: string | null;
+  livePaused: boolean;
+  announcement: string;
+  announcementId: number;
+}
+
+export interface Toast {
+  id: string;
+  text: string;
+  undo?: AppState;
+}
+
+export interface AppStore {
+  data: AppState;
+  ui: UiState;
+  toasts: Toast[];
+  quickFund(goalId: string, cents: Cents): boolean;
+  setPrimary(goalId: string | null): void;
+  setAllocation(goalId: string, cents: Cents): Cents;
+  restoreAllocations(snapshot: Record<string, Cents>): void;
+  addGoal(input: NewGoalInput): string | null;
+  deleteGoal(id: string): void;
+  markPurchased(id: string): void;
+  toggleRedirect(itemId: string): boolean;
+  sealVault(id: string): void;
+  unsealVault(id: string): void;
+  resetDemo(): void;
+  openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
+  closeDrawer(): void;
+  setDrawerTab(tab: 'allocate' | 'new'): void;
+  setOpenVault(id: string | null): void;
+  clearHighlight(): void;
+  pushToast(text: string, undo?: AppState): void;
+  dismissToast(id: string): void;
+  undoToast(id: string): void;
+  setLivePaused(paused: boolean): void;
+  announce(text: string): void;
+}
+
+const MAX_TOASTS = 3;
+
+const initialUi = (): UiState => ({
+  drawer: { open: false, tab: 'allocate', focusGoalId: null },
+  openVaultId: 'fixed-deposit',
+  highlightGoalId: null,
+  livePaused: false,
+  announcement: '',
+  announcementId: 0,
+});
+
+function slugify(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'goal';
+}
+
+function uniqueGoalId(goals: readonly Goal[], name: string): string {
+  const base = slugify(name);
+  const taken = new Set(goals.map((g) => g.id));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
+export function createAppStore(initial: AppState): StoreApi<AppStore> {
+  let toastSeq = 0;
+
+  return createStore<AppStore>()((set, get) => {
+    const toastPatch = (s: AppStore, text: string, undo?: AppState) => ({
+      toasts: [...s.toasts, { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
+      ui: { ...s.ui, announcement: text, announcementId: s.ui.announcementId + 1 },
+    });
+    const commit = (data: AppState) => set({ data: applyFundedRules(data) });
+    const commitWithToast = (data: AppState, text: string, undo: AppState) =>
+      set((s) => ({ data: applyFundedRules(data), ...toastPatch(s, text, undo) }));
+
+    return {
+      data: applyFundedRules(initial),
+      ui: initialUi(),
+      toasts: [],
+
+      quickFund(goalId, cents) {
+        const before = get().data;
+        const plan = planDeposit(before, goalId, cents);
+        if (!plan) return false;
+        const goal = before.goals.find((g) => g.id === goalId)!;
+        commitWithToast(
+          applyDeposit(before, goalId, plan),
+          `Added ${formatMoney(plan.amountCents)} to ${goal.shortName}.`,
+          before,
+        );
+        return true;
+      },
+
+      setPrimary(goalId) {
+        const d = get().data;
+        if (goalId === null || goalId === d.primaryGoalId) return commit({ ...d, primaryGoalId: null });
+        const goal = d.goals.find((g) => g.id === goalId);
+        if (!goal || goal.savedCents >= goal.targetCents) return;
+        commit({ ...d, primaryGoalId: goalId });
+      },
+
+      setAllocation(goalId, cents) {
+        const d = get().data;
+        const value = clampAllocation(d, goalId, cents);
+        commit({ ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: value } : g)) });
+        return value;
+      },
+
+      restoreAllocations(snapshot) {
+        const d = get().data;
+        commit({
+          ...d,
+          goals: d.goals.map((g) => {
+            const cents = snapshot[g.id];
+            return cents === undefined ? g : { ...g, allocationCents: cents };
+          }),
+        });
+      },
+
+      addGoal(input) {
+        const d = get().data;
+        const active = d.goals.filter((g) => g.savedCents < g.targetCents).length;
+        if (active >= MAX_ACTIVE_GOALS) return null;
+        const id = uniqueGoalId(d.goals, input.name);
+        const goal: Goal = {
+          id,
+          name: input.name,
+          shortName: deriveShortName(input.name),
+          category: input.category,
+          targetCents: input.targetCents,
+          savedCents: 0,
+          allocationCents: 0,
+          vaultId: input.vaultId,
+          createdAt: new Date().toISOString(),
+        };
+        let next: AppState = { ...d, goals: [...d.goals, goal] };
+        const plan = input.startingCents > 0 ? planDeposit(next, id, input.startingCents) : null;
+        if (plan) next = applyDeposit(next, id, plan);
+        next = applyFundedRules(next);
+        const allocation = clampAllocation(next, id, input.allocationCents);
+        next = {
+          ...next,
+          goals: next.goals.map((g) => (g.id === id ? { ...g, allocationCents: allocation } : g)),
+        };
+        const created = next.goals.find((g) => g.id === id)!;
+        if (input.makePrimary && created.savedCents < created.targetCents) next = { ...next, primaryGoalId: id };
+        set((s) => ({ data: applyFundedRules(next), ui: { ...s.ui, highlightGoalId: id } }));
+        return id;
+      },
+
+      deleteGoal(id) {
+        const before = get().data;
+        const goal = before.goals.find((g) => g.id === id);
+        if (!goal) return;
+        commitWithToast(
+          {
+            ...before,
+            goals: before.goals.filter((g) => g.id !== id),
+            vaults: before.vaults.map((v) =>
+              v.id === goal.vaultId ? { ...v, freeCashCents: v.freeCashCents + goal.savedCents } : v,
+            ),
+            primaryGoalId: before.primaryGoalId === id ? null : before.primaryGoalId,
+          },
+          `${goal.shortName} deleted.`,
+          before,
+        );
+      },
+
+      markPurchased(id) {
+        const before = get().data;
+        const goal = before.goals.find((g) => g.id === id);
+        if (!goal) return;
+        commitWithToast(
+          {
+            ...before,
+            goals: before.goals.filter((g) => g.id !== id),
+            primaryGoalId: before.primaryGoalId === id ? null : before.primaryGoalId,
+          },
+          `${goal.shortName} purchased.`,
+          before,
+        );
+      },
+
+      toggleRedirect(itemId) {
+        const d = get().data;
+        if (!d.ledger.some((i) => i.id === itemId)) return false;
+        const on = d.redirectedIds.includes(itemId);
+        if (!on) {
+          if (!d.primaryGoalId) return false;
+          commit({ ...d, redirectedIds: [...d.redirectedIds, itemId] });
+          return true;
+        }
+        const redirectedIds = d.redirectedIds.filter((x) => x !== itemId);
+        const surplus = surplusCents(d, redirectedIds);
+        const allocated = d.goals.reduce((sum, g) => sum + g.allocationCents, 0);
+        if (surplus < allocated) {
+          set((s) => ({
+            data: applyFundedRules({ ...d, redirectedIds, goals: trimAllocations(d.goals, surplus) }),
+            ...toastPatch(s, 'Allocations trimmed to fit your surplus'),
+          }));
+        } else {
+          commit({ ...d, redirectedIds });
+        }
+        return true;
+      },
+
+      sealVault(id) {
+        const d = get().data;
+        commit({ ...d, vaults: d.vaults.map((v) => (v.id === id ? { ...v, sealed: true } : v)) });
+      },
+      unsealVault(id) {
+        const d = get().data;
+        commit({ ...d, vaults: d.vaults.map((v) => (v.id === id ? { ...v, sealed: false } : v)) });
+      },
+
+      resetDemo() {
+        set({ data: createSeedState(new Date()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId } });
+      },
+
+      openDrawer(tab, focusGoalId) {
+        set((s) => ({ ui: { ...s.ui, drawer: { open: true, tab, focusGoalId: focusGoalId ?? null } } }));
+      },
+      closeDrawer() {
+        set((s) => ({ ui: { ...s.ui, drawer: { ...s.ui.drawer, open: false } } }));
+      },
+      setDrawerTab(tab) {
+        set((s) => ({ ui: { ...s.ui, drawer: { ...s.ui.drawer, tab } } }));
+      },
+      setOpenVault(id) {
+        set((s) => ({ ui: { ...s.ui, openVaultId: id } }));
+      },
+      clearHighlight() {
+        set((s) => ({ ui: { ...s.ui, highlightGoalId: null } }));
+      },
+
+      pushToast(text, undo) {
+        set((s) => toastPatch(s, text, undo));
+      },
+      dismissToast(id) {
+        set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+      },
+      undoToast(id) {
+        const toast = get().toasts.find((t) => t.id === id);
+        if (!toast) return;
+        set((s) => ({
+          data: toast.undo ?? s.data,
+          toasts: s.toasts.filter((t) => t.id !== id),
+        }));
+      },
+
+      setLivePaused(paused) {
+        set((s) => ({ ui: { ...s.ui, livePaused: paused } }));
+      },
+      announce(text) {
+        set((s) => ({ ui: { ...s.ui, announcement: text, announcementId: s.ui.announcementId + 1 } }));
+      },
+    };
+  });
+}
+
+export const appStore = createAppStore(createSeedState(new Date()));
+
+export function useApp<T>(selector: (s: AppStore) => T): T {
+  return useStore(appStore, selector);
+}
+
+export function useModel(): Model {
+  const data = useApp((s) => s.data);
+  return useMemo(() => computeModel(data, new Date()), [data]);
+}
