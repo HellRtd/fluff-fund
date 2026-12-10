@@ -69,7 +69,7 @@
 html {
   background-color: var(--canvas);
   color: var(--ink);
-  transition: background-color 400ms, color 400ms;
+  transition: background-color 400ms var(--ease-out-expo), color 400ms var(--ease-out-expo);
   scroll-padding-top: 104px;
 }
 
@@ -79,14 +79,26 @@ html {
   }
 }
 
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+  transition: background-color 400ms var(--ease-out-expo), color 400ms var(--ease-out-expo);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html {
+  html,
+  body {
     transition: none;
   }
 }
 
-body {
-  @apply bg-canvas text-ink font-sans antialiased;
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme-switching] *,
+  html[data-theme-switching] *::before,
+  html[data-theme-switching] *::after {
+    transition-property: background-color, color, border-color, fill, stroke, box-shadow !important;
+    transition-duration: 400ms !important;
+    transition-timing-function: var(--ease-out-expo) !important;
+  }
 }
 
 @utility tnum {
