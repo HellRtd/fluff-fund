@@ -213,7 +213,8 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     if (next === undefined) return;
     e.preventDefault();
     if (value >= limit && next >= limit && ['ArrowRight', 'ArrowUp', 'PageUp', 'End'].includes(e.key)) {
-      onPastLimit?.();
+      // A held key scrubbing up to the limit stops there; only a fresh press asks to go higher.
+      if (!e.repeat) onPastLimit?.();
       return;
     }
     commit(next);

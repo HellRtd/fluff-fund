@@ -26,13 +26,21 @@ export function TradeoffGroup({ goalId, onClose }: TradeoffGroupProps) {
   const data = useApp((s) => s.data);
   const [donorId, setDonorId] = useState<string | undefined>(undefined);
   const confirm = useRef<HTMLButtonElement>(null);
-  const plan = planTradeoff(data, goalId, TRADEOFF_PULL_CENTS, new Date(), donorId);
   const donors = tradeoffDonors(data, goalId);
+  // A chosen donor that is no longer a candidate falls back to the default.
+  const chosen = donorId && donors.includes(donorId) ? donorId : undefined;
+  const plan = planTradeoff(data, goalId, TRADEOFF_PULL_CENTS, new Date(), chosen);
   const name = (id: string) => data.goals.find((g) => g.id === id)?.shortName ?? '';
 
   useEffect(() => {
     confirm.current?.focus({ preventScroll: true });
   }, []);
+
+  // No plan (no donor left): close, so the caller clears its state and refocuses the slider.
+  const hasPlan = plan !== null;
+  useEffect(() => {
+    if (!hasPlan) onClose();
+  }, [hasPlan, onClose]);
 
   if (!plan) return null;
   const donor = name(plan.donorId);

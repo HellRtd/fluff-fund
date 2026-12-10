@@ -1710,6 +1710,18 @@ async function unassignedPass(browser, theme) {
     const escOk = (await dialog.count()) === 0 && PILL.test(await activeName(page));
     if (!escOk) fail(`unassigned ${theme}: Esc did not close the dialog and refocus the pill`);
 
+    // Shift+Tab from the first option back to the pill keeps the dialog open; Esc there closes it.
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Shift+Tab');
+    await page.waitForTimeout(200);
+    const onPill = PILL.test(await activeName(page)) && (await dialog.count()) === 1;
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    const pillEsc = (await dialog.count()) === 0 && PILL.test(await activeName(page));
+    console.log(`  unassigned ${theme}: Shift+Tab to the pill with the dialog open ${onPill}, Esc there closes it ${pillEsc}`);
+    if (!onPill || !pillEsc) fail(`unassigned ${theme}: Esc on the pill with the dialog open (${onPill}, ${pillEsc})`);
+
     await pill.click();
     await page.waitForTimeout(500);
     await tokyo.press('Enter');
@@ -1742,6 +1754,19 @@ async function unassignedPass(browser, theme) {
     await checkReflow(page, `${label} unassigned`);
     const header = await page.locator('header').evaluate((el) => [el.scrollWidth, el.clientWidth]);
     if (header[0] > header[1]) fail(`unassigned ${label}: header content overflows (${header.join(' > ')})`);
+    if (width === 768 || width === 1024) {
+      // The 340 px dialog opens inside the viewport.
+      await page.getByRole('button', { name: PILL }).click();
+      await page.waitForTimeout(900);
+      const box = await page.getByRole('dialog', { name: 'Give it a job' }).boundingBox();
+      const inside = box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 900;
+      console.log(`  unassigned ${label}: dialog ${box ? `${Math.round(box.x)}..${Math.round(box.x + box.width)} x ${Math.round(box.y)}..${Math.round(box.y + box.height)}` : 'missing'}`);
+      if (!inside) fail(`unassigned ${label}: the dialog runs outside the viewport (${JSON.stringify(box)})`);
+      await checkReflow(page, `${label} dialog open`);
+      const header = await page.locator('header').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+      if (header[0] > header[1]) fail(`unassigned ${label}: header overflows with the dialog open (${header.join(' > ')})`);
+      await page.screenshot({ path: path.join(outDir, `t11-dialog-${width}-${theme}.png`) });
+    }
     if (width === 375) {
       const pill = page.getByRole('button', { name: PILL });
       await pill.scrollIntoViewIfNeeded();
@@ -1785,8 +1810,18 @@ async function tradeoffPass(browser, theme) {
     const dialog = page.getByRole('dialog');
     const slider = dialog.getByRole('slider', { name: 'Leica Q3 Camera' });
     await slider.focus();
+    // Holding ArrowRight from Rs 3,000 under the limit: auto-repeat stops at the limit, no tradeoff, focus stays.
     await page.keyboard.press('End');
-    await page.waitForTimeout(300);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(200);
+    for (let i = 0; i < 8; i++) await page.keyboard.down('ArrowRight');
+    await page.keyboard.up('ArrowRight');
+    await page.waitForTimeout(400);
+    const held = Number(await slider.getAttribute('aria-valuenow'));
+    const heldGroup = await dialog.getByRole('group', { name: 'Rebalance tradeoff' }).count();
+    const heldFocus = await slider.evaluate((el) => el === document.activeElement);
+    console.log(`  tradeoff ${label}: held ArrowRight ${held}, group ${heldGroup}, focus on slider ${heldFocus}`);
+    if (held !== 7000000 || heldGroup !== 0 || !heldFocus) fail(`tradeoff ${label}: holding ArrowRight to the limit (${held}, group ${heldGroup}, focus ${heldFocus})`);
     const atMax = Number(await slider.getAttribute('aria-valuenow'));
     const leicaLink = () => dialog.getByRole('button', { name: 'Pull from another goal into Leica Q3' });
     const link = await leicaLink().count();

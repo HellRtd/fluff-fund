@@ -108,6 +108,13 @@ export function UnassignedPill({ placement }: UnassignedPillProps) {
         data-unassigned={placement}
         data-paused={paused || undefined}
         onClick={() => (open ? close(false) : setOpen(true))}
+        onKeyDown={(e) => {
+          // Shift+Tab from the panel lands here with the dialog still open; Esc closes it from the pill too.
+          if (e.key === 'Escape' && open) {
+            e.stopPropagation();
+            close(true);
+          }
+        }}
         className={`relative flex h-11 flex-col items-start justify-center rounded-full px-3 leading-[1.1] text-ink transition-colors hover:bg-fg/5 ${
           cents > 0 ? 'unassigned-pulse ring-1 ring-accent' : 'ring-1 ring-fg/12'
         } ${FOCUS}`}
