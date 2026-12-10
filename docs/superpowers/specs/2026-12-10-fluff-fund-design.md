@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10
 **Repo:** `HellRtd/fluff-fund` (cloned at `/home/user/fluff-fund`, branch `main`)
-**Status:** Approved 2026-12-10; revised the same day for Sri Lankan rupees (owner's request) and a design-critique pass
+**Status:** Approved 2026-12-10. Revised the same day at the owner's request for Sri Lankan rupees, a light theme, an orange and teal palette, GSAP and Locomotive Scroll motion, and WCAG 2.2 AA conformance; also revised after a design-critique pass
 
 ## 1. Intent
 
@@ -40,23 +40,38 @@ A single-page personal-finance app for saving toward specific purchases (a camer
 **Stack** *(decided: approach A, see §8)*
 - React + Vite + TypeScript (strict).
 - Tailwind CSS v4 (CSS-first `@theme` tokens, `@tailwindcss/vite`).
-- `framer-motion` (springs, `layout`/`layoutId`, `useScroll`, `useTransform`, `useMotionValue`).
+- **Motion, in three parts** *(owner's request: Awwwards-grade GSAP and Locomotive Scroll motion; details in §7)*:
+  - `gsap` 3.15 with `@gsap/react` (`useGSAP`), plus the plugins bundled in the public package: ScrollTrigger, SplitText, DrawSVGPlugin and CustomEase. GSAP runs the intro, the opening sequence and everything tied to scroll position.
+  - `locomotive-scroll` 5 (built on Lenis): smooth, inertial page scrolling, anchor scrolling and `data-scroll-speed` parallax. It runs on GSAP's ticker so the two never drift apart.
+  - `framer-motion`: everything that answers the person's actions (springs, `layout`/`layoutId`, `AnimatePresence`, drag, motion values).
+  - The rule: GSAP and Locomotive own scroll and timelines; Framer Motion owns interaction. The two never animate the same property of the same element: GSAP moves a wrapper, Framer Motion the element inside it.
 - `lucide-react`, always `strokeWidth={1.5}` and used sparingly.
 - Self-hosted fonts via Fontsource: `@fontsource/instrument-serif` (regular and italic), `@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`.
 - Vitest for the finance engine.
 
-**Palette (strict)**
-| Token | Value | Use |
-|---|---|---|
-| canvas | `#0A0A0C` | page background |
-| surface | `#121215` | cards, drawer; `1px solid rgba(255,255,255,0.08)` border and a radial top-edge inner glow |
-| text | `#F4F4F6` | primary text |
-| muted | `#8A8F98` | secondary text, axis labels |
-| gold | `#D4AF37` | **primary accent**: progress fills, Primary Focus, seals, CTA, focus rings |
-| emerald | `#10B981` | **growth only**: interest tickers, "days faster", positive deltas |
-| highlight | `#FFFFFF` with `backdrop-blur-md bg-white/5` | glass header, tooltips, hover states |
+**Palette** *(owner's request: orange primary, teal secondary, dark and light themes; exact shades and the light values are my calls)*
 
-*(Gold as primary and emerald reserved for growth is my call; the spec offered either.)*
+The brief's dark structure stays: an obsidian canvas, near-black cards with a hairline border and a top-edge glow, and glass for the header and tooltips. Orange replaces gold as the primary accent and teal replaces emerald as the secondary, growth-only colour. Every value is a CSS variable with a dark and a light setting.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| canvas | `#0A0A0C` | `#EFEFF2` | page background (cool porcelain in light, not warm cream) |
+| surface | `#121215` | `#FFFFFF` | cards and drawer; hairline border, plus a radial top-edge glow in dark only |
+| ink | `#F4F4F6` | `#0A0A0C` | primary text |
+| muted | `#8A8F98` | `#5D626C` | secondary text, axis labels |
+| fg | `#FFFFFF` | `#0A0A0C` | hairlines and tints, always at an alpha (borders 8%, wells 4–10%) |
+| control | `#6E737C` | `#767B85` | borders that must be seen: form fields, the selected nav and filter pill, outline buttons that carry state (3:1 or better) |
+| accent (orange) | `#FF7A1A` | `#B93D0A` | **primary**: progress fills, Primary Focus, stars, chart line, focus rings, orange text |
+| accent fill | `#FF7A1A` | `#FF7A1A` | large orange fills, always with `#0A0A0C` text: "New goal", "Mark purchased", the surplus segment, wax seals |
+| growth (teal) | `#14B8A6` | `#0F766E` | **secondary, growth only**: interest tickers, "days sooner", positive deltas |
+| glass | white at 5% | white at 72% | header and tooltips, with `backdrop-blur-md` |
+| plate | `#0D0D10` | `#F4F4F6` | vault balance plates, with inner shadows |
+
+**Themes** *(owner's request)*
+- The first visit follows the device (`prefers-color-scheme`). A 44 px sun/moon button in the header switches theme, and the choice is remembered under its own key, `fluff-fund/theme`, so "Reset demo data" leaves it alone.
+- A tiny inline script in `index.html` sets `data-theme` on `<html>` before first paint, so there is no flash of the wrong theme.
+- Switching cross-fades colours over 400 ms (instant under reduced motion). Charts, odometers and sliders read CSS variables, so nothing re-renders.
+- The canvas comp shows both: "Desktop — dark" and "Desktop — light".
 
 **Typography**
 - Display and headings: Instrument Serif.
@@ -76,16 +91,19 @@ A single-page personal-finance app for saving toward specific purchases (a camer
 - Sections are not numbered: they are not a sequence. Section titles are plain serif with no single-word italic accent; the italic belongs to the brand mark alone.
 - No `·` middle-dot meta strings and no `→` in copy. Say it in words ("Leftover goes to Leica Q3").
 - Corner radius encodes hierarchy: hero 32 px, goal and cashflow cards 24 px, vault boxes 20 px, inset plates 12 px, pills fully rounded.
-- The area under the projection curve is a flat 6% gold fill, not a gradient wash.
+- The area under the projection curve is a flat 6% orange fill, not a gradient wash.
 
 **Git workflow** (from the owner's spec, extended)
-1. `docs: add fluff-fund design spec` (this file) and `docs: add implementation plan`
+1. `docs: add fluff-fund design spec`, then `docs: add implementation plan and LKR design revisions` and a docs commit for these revisions
 2. `chore: initialize project structure, design tokens, and typography`
-3. `feat: build bento layout, hero liquidity metric, and SVG velocity curve`
-4. `feat: implement interactive purchase target cards with quick-fund physics`
-5. `feat: add cashflow allocator drawer, expense leak analyzer, and localStorage persistence`
-6. `feat: add vaults wall with live interest tickers and press-to-break seals` (*added by me: Vaults wasn't in the owner's list and doesn't fit any of their messages*)
-7. `style: apply fractal noise texture, spotlight hover borders, and staggered animations`
+3. `feat: add finance engine, seed data, and app store` (*added by me: the money model deserves its own tested commit*)
+4. `feat: build bento layout, hero liquidity metric, and SVG velocity curve`
+5. `feat: implement interactive purchase target cards with quick-fund physics`
+6. `feat: add cashflow allocator drawer with tactile sliders and new-goal form` (*the owner's fourth message, split in two*)
+7. `feat: add expense leak analyzer, surplus split, and localStorage persistence` (*the second half of it*)
+8. `feat: add vaults wall with live interest tickers and press-to-break seals` (*added by me: Vaults wasn't in the owner's list*)
+9. `feat: add GSAP intro, opening timeline, and scroll choreography` (*added for the owner's motion request*)
+10. `style: apply fractal noise texture, spotlight hover borders, and staggered animations`
 
 - `.gitignore` excludes `node_modules/`, `dist/`, `.env*`, `.DS_Store`, coverage and editor folders, and is in place before anything is staged.
 - `npm run build` and `npm test` pass before every commit.
@@ -189,7 +207,7 @@ P(t) = Σ over goals of min(target, saved + boost + rate × t)
 There is one long scrolling page, a 12-column grid (`max-w` ≈ 1440 px), `gap-6`/`gap-8` and generous padding. Each section opens with an editorial header: a large serif title, a short intro and a hairline rule. Everything is left-aligned; figures in ledgers are right-aligned.
 
 ```
- Fluff Fund   [Overview · Targets · Cashflow · Vaults]   Safe to spend Rs 480,000  [+ New goal]
+ Fluff Fund   [Overview · Targets · Cashflow · Vaults]   Safe to spend Rs 480,000  (☀) [+ New goal]
 
  Overview    ┌──────────────────────────── 12 col ────────────────────────────┐
              │ Total allocated capital               Monthly savings velocity │
@@ -205,32 +223,34 @@ There is one long scrolling page, a 12-column grid (`max-w` ≈ 1440 px), `gap-6
 ```
 
 ### 5.1 Header and nav
-- Floating glass header: `bg-white/5 backdrop-blur-md`, hairline border, rounded-full.
-- `useScroll` + `useTransform` shrink its padding and raise its background opacity after the first ~80 px of scroll.
+- Floating glass header: the glass token with `backdrop-blur-md`, hairline border, rounded-full.
+- After the first ~80 px of scroll a ScrollTrigger compacts it: padding shrinks and the glass grows more opaque. It stays visible, because Safe-to-Spend matters while quick-funding.
 - **Left:** the brand mark.
 - **Center:** a pill-shaped segmented control (`Overview · Purchase Targets · Cashflow · Vaults`).
   - The active pill is a shared `layoutId` element that springs between tabs.
   - The tabs are magnetic: each label drifts a few px toward the cursor on a spring.
-  - The active tab follows the section in view (IntersectionObserver or `useScroll` per section). Clicking a tab smooth-scrolls to its section.
+  - The active tab follows the section in view (one ScrollTrigger per section). Clicking a tab glides there with Locomotive's `scrollTo` (1.2 s, the house ease) and moves focus to the section heading.
+  - The selected tab carries a 1 px inset ring in the control colour, not just a tint.
 - **Right:**
   - The live **Safe-to-Spend** figure: rolling mono digits and a small pulsing "live" dot.
-  - A tactile **+ New Goal** CTA: gold, with a press-down spring.
+  - A 44 px sun/moon button that switches theme.
+  - A tactile **+ New Goal** CTA: orange fill with dark text, and a press-down spring.
 - **Mobile (< md):** the segmented control moves to a floating pill at the bottom of the viewport. The header keeps the brand, Safe-to-Spend and a compact "+" button.
 
 ### 5.2 Hero metric and velocity canvas (Overview)
 One full-span card (radius 32 px). The figures sit in a row **above** a full-width curve, so the big number reads as the curve's starting point: Total Allocated Capital on the left, Monthly Savings Velocity right-aligned, the chart across all 12 columns, and the stat row at the bottom. On mobile everything stacks.
 
 **Metrics**
-- **Total Allocated Capital** (Σ saved), in oversized Instrument Serif (`clamp(56px, 8vw, 112px)`, sized so `Rs 7,947,000` fits on one line).
+- **Total Allocated Capital** (Σ saved), in oversized Instrument Serif (`clamp(40px, 8vw, 112px)`, sized so `Rs 7,947,000` fits on one line down to a 320 px viewport).
 - **Monthly Savings Velocity**, slightly smaller.
-- A small stat row in mono: next goal to complete, goals funded, interest earned this month (emerald ticker).
+- A small stat row in mono: next goal to complete, goals funded, interest earned this month (teal ticker) with a **Pause live figures** button beside it (see §7, Accessibility).
 - **Rolling counter:** an odometer in which each digit is a fixed-width column of 0–9, translated on a spring. It rolls up from 0 on first load and re-rolls on every change.
-- `useScroll`/`useTransform` give the hero a subtle parallax (numbers drift up and fade slightly as the section scrolls away).
+- As the hero scrolls away, its figures trail the page slightly (Locomotive `data-scroll-speed`) and fade a little (a GSAP scrub).
 
 **Chart**
 - The projection series from §4, drawn as a monotone cubic spline (no overshoot).
-- A gold stroke over a flat 6% gold area fill.
-- The path draws in on mount (`pathLength` 0 → 1) and morphs when state changes.
+- An orange stroke over a flat 6% orange area fill.
+- The path draws in during the opening sequence (DrawSVG), and each goal marker lights up as the line reaches it. After that, the path morphs when state changes.
 - Minimal axes: 3 hairline gridlines with mono value labels and month labels along the bottom.
 - Goal-completion markers: small rings with short goal names.
 
@@ -238,16 +258,18 @@ One full-span card (radius 32 px). The figures sit in a row **above** a full-wid
 - A vertical crosshair follows the pointer.
 - It is **magnetic**: it snaps to a completion marker within ~24 px, otherwise to the nearest sample point.
 - A floating glass tooltip shows the exact date, the projected balance and, at a marker, "Leica Q3 funded".
-- Touch: drag to scrub.
+- Touch: tap or drag to scrub (dragging is never required).
+- Keyboard: the chart is one tab stop; ←/→ step between goal markers and Home/End jump to the ends, with the readout announced politely.
+- Screen readers get a summary label plus a list of milestones ("Leica Q3 fully funded by 19 Feb 2027").
 
 ### 5.3 Purchase target cards (Targets, the core feature)
 An asymmetric bento grid. The **Primary Focus card moves to the first slot and spans wider** (6 of 12 columns on desktop), animated with `layout`. The others are 3–4 columns, and on mobile they are 1 column.
 
 Each card shows:
-- Category tag (small mono caps pill), goal name (serif), target price, saved amount.
-- ETA: date (`19 Feb 2027`) plus "in 2.3 mo", and the monthly rate. On the primary card the rate is split as "Rs 40,000 + Rs 30,821 focus".
+- Category tag (small sentence-case pill), goal name (serif), target price, saved amount.
+- ETA: date (`19 Feb 2027`) plus "in 2.3 mo", and the monthly rate. On the primary card the rate is split as "Rs 40,000 plus Rs 30,821 leftover".
 - **Segmented liquid progress bar:**
-  - About 20 pill segments. Filled ones are gold, and the leading partial segment holds a liquid fill with a slow shimmer.
+  - About 20 pill segments. Filled ones are orange, and the leading partial segment holds a liquid fill with a slow shimmer (three sweeps after each change, then still).
   - On mount, segments fill in sequence on a stagger.
   - On deposit, the fill springs to its new level.
 
@@ -258,9 +280,12 @@ Each card shows:
   - Saved, ETA, hero numbers, chart and header Safe-to-Spend all roll to their new values.
 - Rules are in §4.
 - An `aria-live` region announces "Added Rs 50,000 to Leica Q3. New ETA 19 February 2027."
+- The button's accessible name starts with its visible text ("+ Rs 50,000 to Leica Q3").
+- When a button is disabled, the reason is shown as visible text under the row ("Not enough safe to spend."), not only in a tooltip.
+- Every deposit can be undone: its toast carries **Undo**, and that toast stays until dismissed or replaced.
 
 **Primary Focus toggle**
-- A star button with the label "Primary Focus". Setting it clears any other primary, triggers the layout reorder and gives the card a gold ring and label.
+- A star button with the label "Primary Focus". Setting it clears any other primary, triggers the layout reorder and gives the card an orange ring and label.
 
 **Card actions menu**
 - "Adjust allocation" (opens the drawer focused on this goal) and "Delete" (inline confirm).
@@ -282,7 +307,8 @@ Each card shows:
 - **One custom slider per unfunded goal:**
   - Range is Rs 0 to surplus, in Rs 1,000 steps.
   - **Haptic-style tick marks** at every 10% of surplus. When the thumb crosses a tick, the tick flashes, and `navigator.vibrate(4)` fires where supported.
-  - Keyboard: ←/→ ±Rs 1,000, Shift ±Rs 10,000. Exposed as `role="slider"` with `aria-value*`.
+  - Keyboard: ←/→ ±Rs 1,000, Shift ±Rs 10,000, Home/End. Exposed as `role="slider"` with `aria-valuenow`/`min`/`max` and `aria-valuetext` ("Rs 40,000 a month").
+  - Dragging is never required: clicking or tapping anywhere on the track moves the thumb there (WCAG 2.5.7).
   - **Over-allocation is impossible.** The thumb's travel stops at `allocation + leftover`, and the track beyond that is shown hatched/locked. Dragging into it rubber-bands the thumb back with a spring.
 - **Per goal:** a live "Months to purchase" countdown (rolling digits) and the ETA date.
 - **Changes apply live** and persist (cards behind update in real time). A "Revert" button restores the allocations from when the drawer opened. *(My call; no separate Save step.)*
@@ -292,17 +318,20 @@ Each card shows:
 - **Category:** preset tags `Equipment`, `Travel`, `Reserve`, `Workspace`, `Studio`, `Home`, or a custom tag.
 - **Target price:** required, > Rs 0, ≤ Rs 100,000,000.
 - **Starting amount:** optional, ≤ target and ≤ Safe-to-Spend. It is drawn exactly like a quick-fund.
-- **Vault:** select, defaulting to High-Yield Reserve.
+- **Vault:** select, defaulting to Fixed Deposit Reserve.
 - **Monthly allocation:** slider capped at the current leftover.
 - **"Make this my Primary Focus":** checkbox.
-- **On submit:** the drawer closes, the page scrolls to Targets, and the new card enters with a highlight pulse.
+- Every field has a visible label. Errors appear as text under the field, are tied to it with `aria-describedby`, and focus moves to the first invalid field on submit.
+- **On submit:** the drawer closes, the page scrolls to Targets, focus moves to the new card's heading, and the card enters with a highlight pulse.
 
 ### 5.5 Expense and leak analyzer (Cashflow, bottom left)
 - A minimalist ledger of recent discretionary spending: date (mono), merchant, a small type tag, and the amount (mono, right-aligned).
-- Filter pills `All · Recurring · Impulse`, with a sliding `layoutId` indicator. Rows animate in and out with `AnimatePresence` and `layout`.
+- Filter pills All, Recurring and Impulse, with a sliding `layoutId` indicator; the selected pill also carries a control-colour ring. Rows animate in and out with `AnimatePresence` and `layout`.
+- The ledger is a list (`<ul>`), one `<li>` per transaction.
 - **Redirect to goal** action on each row:
   - Hovering or focusing it previews "15 days sooner for Leica Q3".
-  - Clicking it strikes the row through, swaps the action for an emerald "15 days sooner" chip with an undo, and the primary goal's ETA, hero and chart update.
+  - Clicking it strikes the row through, swaps the action for a teal "15 days sooner" chip with an undo, and the primary goal's ETA, hero and chart update.
+  - Button names start with the visible text ("Redirect 15 days sooner: Fitness club, Rs 18,500.00").
 - With no primary goal, the action reads "Set a Primary Focus first" and is disabled.
 - A footer line totals the redirect gains: "Redirecting Rs 18,500 a month and Rs 42,000 once brings Leica Q3 29 days sooner".
 
@@ -317,18 +346,19 @@ Each card shows:
   - Vault name and institution type.
   - APY (mono).
   - Total.
-  - A **live interest ticker**: an emerald mono figure to 6 decimals, updating every second.
+  - A **live interest ticker**: a teal mono figure to 6 decimals, updating every second until paused.
   - The seal state.
 - Tickers update through motion values or refs, **not** React state, so only the text node changes.
 - **Drawer:** clicking a box slides its drawer out (spring, one open at a time). It reveals the goals stored inside, with amounts and a small stacked bar, plus free cash.
-- **Seal:** a "Seal vault" button stamps a gold wax seal onto the face (scale 1.4 → 1, slight rotation, a ring burst). Money in a sealed vault drops out of Safe-to-Spend, and the header visibly ticks down.
-- **Break seal:** a 2-second **press-and-hold** while an SVG ring fills. Releasing early springs the ring back. Hold Space or Enter for keyboard users. This is deliberate friction against impulse spending.
+- **Seal:** a "Seal vault" button stamps an orange wax seal onto the face (scale 1.4 → 1, slight rotation, a ring burst). Money in a sealed vault drops out of Safe-to-Spend, and the header visibly ticks down.
+- **Break seal:** a 2-second **press-and-hold** while an SVG ring fills. Releasing early springs the ring back. This is deliberate friction against impulse spending.
+  - A click or tap that ends before 2 s, and Enter or Space on the keyboard, open an inline confirm instead: "Break the seal on Treasury Bill Ladder?" with **Break seal** and **Keep sealed**. Focus moves to Break seal and returns to the vault's control afterwards. Holding a key for 2 s would fail WCAG 2.1.1 (no timed keystrokes), so the keyboard never has to hold.
 - Deposits into a sealed vault's goals are allowed; drawing free cash from it is not.
 
 ### 5.8 Footer
 - An editorial tagline: "A private reserve for things worth waiting for."
 - "Data stays in this browser."
-- **Reset demo data** (inline confirm).
+- **Reset demo data** (inline confirm that stays armed until focus leaves the button or Esc; no timer).
 
 ## 6. Seed data (exact; LKR, set in Colombo)
 The story: the primary (Leica Q3) is about 71 days out, one goal is a long haul (OP-1 Field, about 19 months), there is one sealed vault, and there are enough subscriptions to tempt redirects. The exact values, and the test numbers they produce, are pinned in the implementation plan (Task 2).
@@ -364,17 +394,35 @@ That gives **Safe-to-Spend Rs 480,000**.
 - Impulse: Daraz earbuds, PickMe Food, an ODEL linen shirt, a bar tab, an airport lounge pass, a MagSafe charger.
 
 ## 7. Cross-cutting behaviour
-- **Entrance:** one orchestrated page-load sequence with `staggerChildren: 0.06` and easing `[0.16, 1, 0.3, 1]`: header, hero figures rolling up, then the curve drawing in, then the first row of goal cards. Sections further down do **not** each fade and slide in. Below the fold, motion only answers the person's actions, plus the progress bars filling the first time a card is seen.
+- **Motion** *(owner's request: Awwwards-grade GSAP and Locomotive Scroll; this replaces the earlier "no per-section reveals" rule)*. One system with one ease, `[0.16, 1, 0.3, 1]` (a GSAP `CustomEase` named `fluff`), and one stagger, 0.06 s.
+  - **Smooth scroll:** Locomotive Scroll (Lenis) with `lerp` 0.1 on wheel and trackpad. Touch keeps native scrolling, and Locomotive turns parallax off on touch. Keyboard scrolling, find-in-page and focus scrolling stay native. While the drawer is open, the page stops scrolling (`stop()`/`start()`) and the drawer panel carries `data-lenis-prevent`, so the wheel scrolls the drawer.
+  - **Intro (first visit per session, at most 1.4 s):** a curtain in the canvas colour shows the serif wordmark "Fluff Fund", its letters rising from a mask (SplitText chars). An orange hairline draws beneath it, then the curtain lifts (clip-path) straight into the opening. Any key press or click skips it, the page underneath is `inert` until it ends, and later visits in the same session skip it (`sessionStorage`).
+  - **Opening (one GSAP timeline):** the header drops in; the hero labels rise line by line from masks (SplitText); the odometers roll up; the curve draws (DrawSVG) and each goal marker lights up as the line passes it; the first row of goal cards rises with the stagger.
+  - **Scroll moments (ScrollTrigger; each plays once unless marked scrubbed):**
+    - Section titles rise line by line from masks as they enter, with their intros following 0.1 s later. Titles also trail the page slightly (`data-scroll-speed`).
+    - Goal cards below the first row and the vault boxes rise in, a row at a time, with the stagger; their progress segments fill in sequence as they appear.
+    - **The pour (scrubbed):** as the Surplus split card crosses the viewport, the income bar grows, the funnel fills downward and the split bar fills goal by goal, tied to scroll position.
+    - Vaults sealed when the page loads stamp their wax seal (scale 1.5 → 1, a small rotation) the first time they appear.
+    - **Footer (scrubbed):** "A private reserve for things worth waiting for." brightens word by word from 15% to full as it scrolls up.
+  - **Interaction (Framer Motion, as in §5):** magnetic nav pill, quick-fund bounce and ghost amount, progress springs on deposit, bento reflow when the primary changes, the drawer, slider rubber-band, hold-to-break ring, filter indicator, rows in and out, toasts.
+  - **Never:** pinned sections that trap the reader, scroll-jacking beyond Lenis smoothing, motion on a figure while it updates, or anything that flashes more than three times a second.
 - **Springs:** use a small set of named spring presets (e.g. `snappy`, `soft`, `bouncy`) so motion feels like one system.
 - **Noise:** a fixed full-viewport SVG `feTurbulence` overlay at `opacity: 0.03` with `pointer-events: none`.
 - **Spotlight:** cards track the pointer with CSS vars (`--x`, `--y`). A radial-gradient border glow is masked to the 1 px border, plus a faint inner wash. It is disabled on touch.
-- **Reduced motion:** `MotionConfig reducedMotion="user"`. Counters set directly with no rolling, the drawer fades, and tickers still update.
-- **Accessibility:**
-  - Everything works by keyboard, with visible gold focus rings.
-  - The drawer is a proper dialog.
-  - Sliders and press-and-hold are keyboard-operable.
-  - Live regions announce money changes.
-  - Graphite on obsidian meets AA for body text.
+- **Reduced motion:** every GSAP effect is created inside `gsap.matchMedia()` under `(prefers-reduced-motion: no-preference)`. Under `reduce`: Locomotive is not created (native scrolling), there is no intro, all text, bars and seals render in their final state, scrubbed moments show their end state, and `MotionConfig reducedMotion="user"` makes Framer Motion instant. Counters set directly, the drawer fades, and tickers still update.
+- **Accessibility: WCAG 2.2 Level AA** *(owner's request; a hard requirement, checked in both themes)*. The audit behind these rules is `docs/design/accessibility-audit.md`.
+  - **Structure (1.3.1, 2.4.1, 2.4.6):** landmarks `header`, `nav`, `main`, `footer`; a "Skip to content" link first in the tab order; one `h1` ("Fluff Fund", visually hidden), an `h2` per section (Overview is visually hidden) and `h3` per card. The ledger and legends are lists; the chart has a text summary and a milestone list.
+  - **Contrast (1.4.3, 1.4.11):** text is at least 4.5:1 in both themes, and the palette table is built to it. Controls, focus rings, progress fills, the chart line and selected states are at least 3:1 against what is next to them. Selected pills carry a control-colour ring, because a 10% tint alone is only about 1.3:1. Disabled controls are exempt but still explain themselves in text.
+  - **Colour alone (1.4.1):** every state colour has a second cue: strikethrough plus a "sooner" label on redirects, the hatched pattern plus the word "Leftover", the percentage beside every progress bar, labels on chart markers, the wax seal plus "Sealed".
+  - **Reflow, zoom and spacing (1.4.4, 1.4.10, 1.4.12):** works at 320 px wide and at 400% zoom with no horizontal scrolling; the hero figure shrinks to fit. Odometer slots clip vertically only, so user letter-spacing cannot cut digits off.
+  - **Hover and focus content (1.4.13):** the chart tooltip stays while the pointer is over the chart and closes with Esc; popovers open on click, never on hover.
+  - **Keyboard (2.1.1, 2.1.2, 2.4.3, 2.4.7):** everything works by keyboard with no timed keystrokes, including breaking a seal (§5.7). The drawer traps focus while open, closes with Esc and returns focus to its trigger. Focus rings are 2 px orange with a 3 px offset.
+  - **Focus not obscured (2.4.11):** `scroll-padding-top` clears the sticky header and `scroll-padding-bottom` clears the mobile nav pill and the toast, so a focused control is never hidden behind them.
+  - **Moving and updating content (2.2.2):** the live interest tickers and the pulsing "live" dot run until the person presses **Pause live figures** (in the hero stat row), which stops every ticker, the pulse and the shimmer at once. The shimmer runs three sweeps after a change, then stops; the intro is shorter than 5 s.
+  - **Time limits (2.2.1):** nothing the person must act on disappears on a timer. Toasts with **Undo** stay until dismissed or replaced; inline confirms stay armed until focus leaves.
+  - **Pointer (2.5.2, 2.5.3, 2.5.7, 2.5.8):** actions complete on release; releasing early cancels a seal break. Accessible names start with the visible text. Sliders and the chart work with single taps, without dragging. Targets are 44 px, and nothing interactive is smaller than 24 px.
+  - **Forms and errors (3.3.1, 3.3.2, 3.3.3, 3.3.4):** visible labels, text errors with a suggested fix, and focus moved to the first error. Changes to saved data are reversible: deposits, deletes and purchases have **Undo**, redirects and seals toggle back, and Reset asks first.
+  - **Names, roles and status (4.1.2, 4.1.3):** custom controls expose their role and state (`role="slider"` with `aria-valuetext`, `aria-pressed` on the star and filters, `aria-expanded` on vault drawers, `aria-current` on the nav). A polite live region announces deposits, redirects, seals and theme changes. SplitText keeps the original text readable to screen readers (`aria: "auto"`).
 - **Persistence:**
   - Key `fluff-fund/state@1`, saved debounced (~250 ms).
   - A schema version is stored with the state. On a version mismatch or corrupt JSON, reseed.
@@ -396,7 +444,8 @@ That gives **Safe-to-Spend Rs 480,000**.
   - the over-allocation trim
   - the projection series and markers
   - interest
-- **Visual check:** before each feature commit, screenshot at 1440 px and 390 px with Playwright (Chromium is preinstalled) and look for layout breaks and console errors. Screenshots are not committed.
+- **Visual check:** before each feature commit, screenshot at 1440 px and 390 px in both themes with Playwright (Chromium is preinstalled) and look for layout breaks and console errors. Screenshots are not committed.
+- **Accessibility check:** an axe-core scan (`@axe-core/playwright`, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`) in both themes with zero violations; a 320 px reflow check; a reduced-motion pass that finds nothing left at `opacity: 0`; a keyboard pass through the whole page; and a drawer-open wheel test. Automated scans find only part of the problems, so the final review also walks the page with VoiceOver.
 - `tsc --noEmit`, `vite build` and `vitest run` are green before every commit.
 
 ## 10. Left to the builder
