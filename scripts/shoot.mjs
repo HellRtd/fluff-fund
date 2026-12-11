@@ -2114,12 +2114,42 @@ async function rulesPass(browser, theme) {
     const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
     await page.locator('#cashflow ul').first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(600);
-    await skipBtns(page).first().click();
+    // The overlay lives in document.body, so a transform on a [data-rise] ancestor cannot offset it:
+    // the chip's first rect sits near the pressed button and its last near the counter.
+    const btn = skipBtns(page).first();
+    await btn.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      window.__chip = { first: null, last: null };
+      const read = () => {
+        const el = document.querySelector('[data-chip-flight] span');
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        window.__chip.first ??= c;
+        window.__chip.last = c;
+      };
+      // The observer reads the chip the moment it mounts, before its first animation frame.
+      new MutationObserver(read).observe(document.body, { childList: true, subtree: true });
+      const tick = () => {
+        read();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const from = await btn.boundingBox();
+    const to = await page.locator('[data-rules-counter]').boundingBox();
+    await btn.click();
     await page.waitForTimeout(120);
     const flying = await page.locator('[data-chip-flight][aria-hidden="true"]').count();
     await page.waitForTimeout(1800);
     const left = await page.locator('[data-chip-flight]').count();
     console.log(`  rules ${theme}: chip overlay in flight ${flying}, after landing ${left}`);
+    const chip = await page.evaluate(() => window.__chip);
+    const near = (c, b) => c && Math.abs(c.x - (b.x + b.width / 2)) <= 24 && Math.abs(c.y - (b.y + b.height / 2)) <= 24;
+    console.log(`  rules ${theme}: chip first ${JSON.stringify(chip.first)} last ${JSON.stringify(chip.last)}`);
+    if (!near(chip.first, from)) fail(`rules ${theme}: the chip starts away from the pressed button`);
+    if (!near(chip.last, to)) fail(`rules ${theme}: the chip lands away from the counter`);
     if (flying !== 1) fail(`rules ${theme}: no aria-hidden chip overlay during the flight`);
     if (left !== 0) fail(`rules ${theme}: the chip overlay stayed after landing`);
     await context.close();

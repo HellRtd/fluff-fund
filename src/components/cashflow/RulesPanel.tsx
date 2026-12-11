@@ -1,15 +1,17 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Plus } from 'lucide-react';
-import { useCallback, useId, useRef, useState, type RefObject } from 'react';
-import { formatMoney } from '../../lib/money';
-import { MAX_RULES, pendingRoundUp } from '../../lib/rules';
-import type { SavingsRule } from '../../lib/types';
-import { springs } from '../../motion/springs';
-import { appStore, useApp } from '../../state/store';
-import { Odometer } from '../ui/Odometer';
-import { RuleForm } from './RuleForm';
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Plus } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useCallback, useId, useRef, useState, type RefObject } from "react";
+import { formatMoney } from "../../lib/money";
+import { MAX_RULES, pendingRoundUp, planTrigger } from "../../lib/rules";
+import type { SavingsRule } from "../../lib/types";
+import { springs } from "../../motion/springs";
+import { appStore, useApp } from "../../state/store";
+import { Odometer } from "../ui/Odometer";
+import { RuleForm } from "./RuleForm";
 
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent";
 
 interface Flight {
   id: number;
@@ -36,34 +38,54 @@ export function useChipFlights() {
   const fly = useCallback(
     (from: Element, to: Element | null, text: string, hold: number | null) => {
       if (reduce || !to) return;
-      setFlights((f) => [...f, { id: ++seq.current, text, from: center(from), to: center(to), hold }]);
+      setFlights((f) => [
+        ...f,
+        { id: ++seq.current, text, from: center(from), to: center(to), hold },
+      ]);
     },
     [reduce],
   );
   const held = flights.find((f) => f.hold !== null)?.hold ?? null;
   const layer =
-    flights.length === 0 ? null : (
-      <div aria-hidden="true" data-chip-flight className="pointer-events-none fixed inset-0 z-40">
-        <AnimatePresence>
-          {flights.map((f) => (
-            <motion.span
-              key={f.id}
-              initial={{ x: f.from.x, y: f.from.y, opacity: 1, scale: 1 }}
-              animate={{ x: f.to.x, y: f.to.y, opacity: 1, scale: 0.9 }}
-              transition={springs.soft}
-              onAnimationComplete={() => setFlights((all) => all.filter((x) => x.id !== f.id))}
-              className="absolute top-0 left-0 -mt-4 -ml-12 flex h-8 w-24 items-center justify-center rounded-full bg-accent-fill font-mono text-xs font-semibold text-on-accent tnum"
-            >
-              {f.text}
-            </motion.span>
-          ))}
-        </AnimatePresence>
-      </div>
-    );
+    flights.length === 0
+      ? null
+      : createPortal(
+          <div
+            aria-hidden="true"
+            data-chip-flight
+            className="pointer-events-none fixed inset-0 z-40"
+          >
+            <AnimatePresence>
+              {flights.map((f) => (
+                <motion.span
+                  key={f.id}
+                  initial={{ x: f.from.x, y: f.from.y, opacity: 1, scale: 1 }}
+                  animate={{ x: f.to.x, y: f.to.y, opacity: 1, scale: 0.9 }}
+                  transition={springs.soft}
+                  onAnimationComplete={() =>
+                    setFlights((all) => all.filter((x) => x.id !== f.id))
+                  }
+                  className="absolute top-0 left-0 -mt-4 -ml-12 flex h-8 w-24 items-center justify-center rounded-full bg-accent-fill font-mono text-xs font-semibold text-on-accent tnum"
+                >
+                  {f.text}
+                </motion.span>
+              ))}
+            </AnimatePresence>
+          </div>,
+          document.body,
+        );
   return { fly, layer, held };
 }
 
-function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle(): void }) {
+function Switch({
+  on,
+  label,
+  onToggle,
+}: {
+  on: boolean;
+  label: string;
+  onToggle(): void;
+}) {
   return (
     <button
       type="button"
@@ -75,10 +97,10 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle(
       <span className="sr-only">{label}</span>
       <span
         aria-hidden="true"
-        className={`relative h-6 w-11 rounded-full border transition-colors ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
+        className={`relative h-6 w-11 rounded-full border transition-colors ${on ? "border-accent-fill bg-accent-fill" : "border-control bg-fg/5"}`}
       >
         <motion.span
-          className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? 'bg-on-accent' : 'bg-muted'}`}
+          className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? "bg-on-accent" : "bg-muted"}`}
           animate={{ x: on ? 20 : 0 }}
           transition={springs.snappy}
         />
@@ -90,7 +112,11 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle(
 interface RuleRowProps {
   rule: SavingsRule;
   now: Date;
-  onTrigger(rule: SavingsRule, origin: HTMLElement, moved: HTMLElement | null): void;
+  onTrigger(
+    rule: SavingsRule,
+    origin: HTMLElement,
+    moved: HTMLElement | null,
+  ): void;
   /** The row is gone: the caller moves focus somewhere that still exists. */
   onDeleted(): void;
 }
@@ -104,41 +130,58 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
   const moved = useRef<HTMLSpanElement>(null);
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
   const vault = data.vaults.find((v) => v.id === rule.targetVaultId);
-  const waiting = rule.kind === 'roundup' ? pendingRoundUp(data, rule.id, now).cents : 0;
+  const waiting =
+    rule.kind === "roundup" ? pendingRoundUp(data, rule.id, now).cents : 0;
   const destination =
-    rule.kind === 'skip' ? `Moves to ${primary ? primary.shortName : 'your Primary Focus'}` : `Sweeps into ${vault?.name ?? 'a vault'}`;
-  const buffer = data.vaults.find((v) => v.id === 'buffer');
-  const canSweep = rule.enabled && waiting > 0 && Boolean(buffer && !buffer.sealed && buffer.freeCashCents >= waiting) && Boolean(vault);
+    rule.kind === "skip"
+      ? `Moves to ${primary ? primary.shortName : "your Primary Focus"}`
+      : `Sweeps into ${vault?.name ?? "a vault"}`;
+  const canSweep = planTrigger(data, rule.id, now) !== null;
 
   return (
-    <li ref={row} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-fg/6 py-2">
-      <Switch on={rule.enabled} label={rule.label} onToggle={() => appStore.getState().toggleRule(rule.id)} />
-      <div className={`min-w-0 flex-1 basis-48 ${rule.enabled ? '' : 'opacity-60'}`}>
+    <li
+      ref={row}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-fg/6 py-2"
+    >
+      <Switch
+        on={rule.enabled}
+        label={rule.label}
+        onToggle={() => appStore.getState().toggleRule(rule.id)}
+      />
+      <div
+        className={`min-w-0 flex-1 basis-48 ${rule.enabled ? "" : "opacity-60"}`}
+      >
         <div className="text-sm font-medium break-words">{rule.label}</div>
         <div className="mt-0.5 text-xs text-muted">
-          {destination}.{' '}
+          {destination}.{" "}
           <span ref={moved} className="font-mono tnum" data-moved>
             {formatMoney(rule.movedCents)} moved so far
           </span>
         </div>
-        {rule.kind === 'roundup' && (
+        {rule.kind === "roundup" && (
           <div className="mt-0.5 text-xs text-muted">
-            <span className="font-mono tnum">{formatMoney(waiting)}</span> waiting
+            <span className="font-mono tnum">{formatMoney(waiting)}</span>{" "}
+            waiting
           </div>
         )}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {rule.kind === 'roundup' && canSweep && (
+        {rule.kind === "roundup" && canSweep && (
           <button
             type="button"
             onClick={(e) => {
               onTrigger(rule, e.currentTarget, moved.current);
               // The button leaves once the round-ups are swept: focus moves to the row's switch.
-              requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[role="switch"]')?.focus());
+              requestAnimationFrame(() =>
+                row.current
+                  ?.querySelector<HTMLElement>('[role="switch"]')
+                  ?.focus(),
+              );
             }}
             className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 ${FOCUS}`}
           >
-            Trigger rule now (+ <span className="font-mono tnum">{formatMoney(waiting)}</span>)
+            Trigger rule now (+{" "}
+            <span className="font-mono tnum">{formatMoney(waiting)}</span>)
           </button>
         )}
         {confirming ? (
@@ -189,11 +232,20 @@ interface RulesPanelProps {
   counterRef: RefObject<HTMLDivElement | null>;
   /** The saved amount the counter shows while a chip is still in flight, or null for the live one. */
   held: number | null;
-  onTrigger(rule: SavingsRule, origin: HTMLElement, moved: HTMLElement | null): void;
+  onTrigger(
+    rule: SavingsRule,
+    origin: HTMLElement,
+    moved: HTMLElement | null,
+  ): void;
 }
 
 /** "Savings rules" (spec §11.5): the primary counter, one row per rule, and the inline form. */
-export function RulesPanel({ now, counterRef, held, onTrigger }: RulesPanelProps) {
+export function RulesPanel({
+  now,
+  counterRef,
+  held,
+  onTrigger,
+}: RulesPanelProps) {
   const uid = useId();
   const data = useApp((s) => s.data);
   const [adding, setAdding] = useState(false);
@@ -203,12 +255,22 @@ export function RulesPanel({ now, counterRef, held, onTrigger }: RulesPanelProps
   const saved = held ?? primary?.savedCents ?? 0;
 
   return (
-    <section aria-labelledby={`${uid}-h`} className="mt-6 border-t border-fg/8 pt-5">
+    <section
+      aria-labelledby={`${uid}-h`}
+      className="mt-6 border-t border-fg/8 pt-5"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h4 id={`${uid}-h`} className="m-0 font-serif text-[26px] leading-none font-normal">
+        <h4
+          id={`${uid}-h`}
+          className="m-0 font-serif text-[26px] leading-none font-normal"
+        >
           Savings rules
         </h4>
-        <div ref={counterRef} data-rules-counter className="flex items-baseline gap-2 text-sm">
+        <div
+          ref={counterRef}
+          data-rules-counter
+          className="flex items-baseline gap-2 text-sm"
+        >
           {primary ? (
             <>
               <span className="text-muted">{primary.shortName} saved</span>
@@ -219,21 +281,39 @@ export function RulesPanel({ now, counterRef, held, onTrigger }: RulesPanelProps
               />
             </>
           ) : (
-            <span className="text-muted">Set a Primary Focus to receive skips.</span>
+            <span className="text-muted">
+              Set a Primary Focus to receive skips.
+            </span>
           )}
         </div>
       </div>
 
       <ul className="m-0 mt-2 list-none p-0">
         {data.rules.map((r) => (
-          <RuleRow key={r.id} rule={r} now={now} onTrigger={onTrigger} onDeleted={() => requestAnimationFrame(() => add.current?.focus())} />
+          <RuleRow
+            key={r.id}
+            rule={r}
+            now={now}
+            onTrigger={onTrigger}
+            onDeleted={() => requestAnimationFrame(() => add.current?.focus())}
+          />
         ))}
       </ul>
-      {data.rules.length === 0 && <p className="m-0 mt-3 text-[13px] text-muted">No rules yet. Add one to move money when you skip a purchase.</p>}
+      {data.rules.length === 0 && (
+        <p className="m-0 mt-3 text-[13px] text-muted">
+          No rules yet. Add one to move money when you skip a purchase.
+        </p>
+      )}
 
       <AnimatePresence initial={false}>
         {adding ? (
-          <motion.div key="form" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+          <motion.div
+            key="form"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+          >
             <RuleForm
               onClose={() => {
                 setAdding(false);

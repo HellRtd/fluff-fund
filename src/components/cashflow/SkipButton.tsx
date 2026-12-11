@@ -19,7 +19,11 @@ export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
   const reasonId = useId();
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
   const blocked = planTrigger(data, rule.id, now) === null;
-  const reason = !primary ? 'Set a Primary Focus first.' : 'Not enough free cash to move this.';
+  const reason = !primary
+    ? 'Set a Primary Focus first.'
+    : primary.savedCents >= primary.targetCents
+      ? `${primary.shortName} is fully funded.`
+      : 'Not enough free cash to move this.';
   return (
     <>
       <button
