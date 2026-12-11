@@ -14,6 +14,7 @@ import {
 } from '../lib/finance';
 import { formatDate } from '../lib/dates';
 import { formatMoney, type Cents } from '../lib/money';
+import { MAX_RULES, planTrigger, validateRule, type NewRuleInput } from '../lib/rules';
 import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
 import { tradeoffDonors } from '../lib/tradeoff';
 import { createSeedState } from '../lib/seed';
@@ -56,6 +57,12 @@ export interface AppStore {
   toggleRedirect(itemId: string): boolean;
   sealVault(id: string): void;
   unsealVault(id: string): void;
+  /** Runs a savings rule once, with a toast and Undo. False when the rule cannot run. */
+  triggerRule(ruleId: string): boolean;
+  /** Null when the input is invalid or the 8-rule limit is reached. */
+  addRule(input: NewRuleInput): string | null;
+  toggleRule(id: string): void;
+  deleteRule(id: string): void;
   resetDemo(): void;
   openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
   closeDrawer(): void;
@@ -82,6 +89,14 @@ const initialUi = (): UiState => ({
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'goal';
+}
+
+function uniqueRuleId(taken: ReadonlySet<string>, label: string): string {
+  const base = `rule-${slugify(label)}`;
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
 }
 
 function uniqueGoalId(goals: readonly Goal[], name: string): string {
@@ -298,6 +313,70 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       unsealVault(id) {
         const d = get().data;
         commit({ ...d, vaults: d.vaults.map((v) => (v.id === id ? { ...v, sealed: false } : v)) });
+      },
+
+      triggerRule(ruleId) {
+        const before = get().data;
+        const rule = before.rules.find((r) => r.id === ruleId);
+        const next = planTrigger(before, ruleId, new Date());
+        if (!rule || !next) return false;
+        const moved = next.rules.find((r) => r.id === ruleId)!.movedCents - rule.movedCents;
+        let toast: string;
+        let spoken: string;
+        if (rule.kind === 'skip') {
+          const goal = before.goals.find((g) => g.id === before.primaryGoalId)!;
+          toast = `${formatMoney(moved)} moved to ${goal.shortName}.`;
+          spoken = `${toast} Skipped ${rule.merchant ?? 'a purchase'}.`;
+        } else {
+          const vault = before.vaults.find((v) => v.id === rule.targetVaultId)!;
+          const count = next.rules.find((r) => r.id === ruleId)!.sweptIds.length - rule.sweptIds.length;
+          toast = `${formatMoney(moved)} moved to ${vault.name}.`;
+          spoken = `${toast} Rounded up ${count} ${count === 1 ? 'purchase' : 'purchases'}.`;
+        }
+        commitWithToast(next, toast, before);
+        get().announce(spoken);
+        return true;
+      },
+
+      addRule(input) {
+        const d = get().data;
+        if (d.rules.length >= MAX_RULES || Object.keys(validateRule(input, d)).length > 0) return null;
+        const id = uniqueRuleId(new Set(d.rules.map((r) => r.id)), input.label);
+        commit({
+          ...d,
+          rules: [
+            ...d.rules,
+            {
+              id,
+              kind: input.kind,
+              merchant: input.merchant,
+              label: input.label.trim(),
+              amountCents: input.amountCents,
+              targetVaultId: input.kind === 'skip' ? null : input.targetVaultId,
+              enabled: true,
+              sweptIds: [],
+              movedCents: 0,
+            },
+          ],
+        });
+        return id;
+      },
+
+      toggleRule(id) {
+        const d = get().data;
+        const rule = d.rules.find((r) => r.id === id);
+        if (!rule) return;
+        commitAndAnnounce(
+          { ...d, rules: d.rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)) },
+          () => `${rule.label} ${rule.enabled ? 'off' : 'on'}.`,
+        );
+      },
+
+      deleteRule(id) {
+        const before = get().data;
+        const rule = before.rules.find((r) => r.id === id);
+        if (!rule) return;
+        commitWithToast({ ...before, rules: before.rules.filter((r) => r.id !== id) }, `${rule.label} deleted.`, before);
       },
 
       resetDemo() {

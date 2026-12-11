@@ -1,12 +1,15 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { formatDays, formatShortDate } from '../../lib/dates';
 import { computeModel, daysFaster } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
-import type { LedgerItem } from '../../lib/types';
+import { pendingRoundUp, ruleMatches } from '../../lib/rules';
+import type { LedgerItem, SavingsRule } from '../../lib/types';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
+import { RulesPanel, useChipFlights } from './RulesPanel';
+import { SkipButton } from './SkipButton';
 
 type Filter = 'all' | LedgerItem['kind'];
 
@@ -19,6 +22,8 @@ export function LeakAnalyzer() {
   const data = useApp((s) => s.data);
   const [filter, setFilter] = useState<Filter>('all');
   const now = useMemo(() => new Date(), []);
+  const counterRef = useRef<HTMLDivElement>(null);
+  const { fly, layer, held } = useChipFlights();
 
   const primary = data.goals.find((g) => g.id === data.primaryGoalId) ?? null;
   const sorted = useMemo(() => [...data.ledger].sort((a, b) => b.date.localeCompare(a.date)), [data.ledger]);
@@ -58,6 +63,15 @@ export function LeakAnalyzer() {
       ? `${item.merchant} redirect undone.`
       : `${item.merchant} redirected. ${primary.shortName} is ${gain !== null ? `${formatDays(gain)} sooner` : 'closer'}.`;
     appStore.getState().announce(text);
+  };
+
+  const onRun = (rule: SavingsRule, _item: LedgerItem, origin: HTMLElement) => {
+    const before = primary?.savedCents ?? null;
+    if (appStore.getState().triggerRule(rule.id)) fly(origin, counterRef.current, `+ ${formatMoney(rule.amountCents)}`, before);
+  };
+  const onTrigger = (rule: SavingsRule, origin: HTMLElement, moved: HTMLElement | null) => {
+    const waiting = pendingRoundUp(data, rule.id, now).cents;
+    if (appStore.getState().triggerRule(rule.id)) fly(origin, moved, `+ ${formatMoney(waiting)}`, null);
   };
 
   return (
@@ -129,7 +143,11 @@ export function LeakAnalyzer() {
                 >
                   {amount}
                 </span>
-                <div className="col-start-2 row-start-2 flex justify-end md:col-start-4 md:row-start-1">
+                <div className="col-start-2 row-start-2 flex max-w-[11.5rem] flex-wrap items-center justify-end gap-2 md:col-start-4 md:max-w-none md:row-start-1">
+                  {item.kind === 'impulse' &&
+                    data.rules
+                      .filter((r) => r.kind === 'skip' && r.enabled && ruleMatches(r, item))
+                      .map((r) => <SkipButton key={r.id} rule={r} item={item} data={data} now={now} onRun={onRun} />)}
                   {on ? (
                     <button
                       type="button"
@@ -169,6 +187,9 @@ export function LeakAnalyzer() {
       </ul>
 
       <p className="m-0 pt-4 text-[13px] text-muted">{summary}</p>
+
+      <RulesPanel now={now} counterRef={counterRef} held={held} onTrigger={onTrigger} />
+      {layer}
     </Card>
   );
 }

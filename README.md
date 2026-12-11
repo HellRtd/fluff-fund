@@ -10,6 +10,10 @@ Fluff Fund is a single-page personal-finance app that tracks a private reserve i
 - Leak analyzer: redirect a recurring or one-off expense to the Primary Focus and see the days it saves.
 - Surplus split: how each month's surplus is divided across goals.
 - Vaults: live interest tickers, sealing, and a two-second hold (or Enter and Space, then a confirm) to break a seal.
+- Routing canvas (Cashflow): income flows through draggable split pills to your goals, and each goal's date updates as you drag.
+- Unassigned Cash pill and tradeoff rebalancer: assign leftover surplus to a goal, or pull a monthly amount from a lower-priority goal and see both dates move.
+- Monthly pacing and auto-rollover (Overview): spending against the month's pace, with an optional sweep of the unspent buffer to the Primary Focus.
+- Savings micro-rules (Leak analyzer): "+ Rs 1,500" on a skipped impulse purchase moves money to the Primary Focus, and a round-up rule sweeps spare change into a vault. Each move has Undo.
 - Intro, opening timeline and scroll motion (GSAP and Locomotive Scroll), plus Framer Motion responses to your actions.
 - Film grain and a pointer spotlight on card borders. The spotlight is off on touch devices.
 
@@ -29,7 +33,7 @@ node scripts/contrast.mjs         # contrast table against src/index.css
 
 ## Your data
 
-Data stays in this browser (localStorage key `fluff-fund/state@1`). Nothing is sent anywhere. "Reset demo data" in the footer restores the seed data after a confirm. The theme follows your device until you pick one with the header toggle. That choice is stored separately (`fluff-fund/theme`), so Reset leaves it alone.
+Data stays in this browser (localStorage key `fluff-fund/state@1`). Saved data from before these upgrades (version 1) upgrades to version 2 under the same key on load, and gains the two seed savings rules. Nothing is sent anywhere. "Reset demo data" in the footer restores the seed data after a confirm. The theme follows your device until you pick one with the header toggle. That choice is stored separately (`fluff-fund/theme`), so Reset leaves it alone.
 
 ## Accessibility
 

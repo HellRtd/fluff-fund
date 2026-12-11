@@ -94,6 +94,9 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Discretionary buffer and Goal pool pills | Cashflow canvas, each between its − and + | Announce on key release | — | ←/→ Rs 1,000, Shift or PageUp/PageDown Rs 10,000, Home/End |
 | Filters | ledger | Select filter | — | — |
 | Redirect / Undo | per row | Toggle redirect | — | — |
+| Skip button ("+ Rs 1,500") | per impulse row with a matching rule, before Redirect | Move the rule's amount to the Primary Focus, toast with Undo, announce it | — | — |
+| Rule switch, Trigger rule now, Delete | Savings rules, per rule | Switch the rule; sweep the round-ups with Undo (focus moves to the rule's switch); Delete opens an inline confirm, focus "Keep" | — | — |
+| Add a rule form | Savings rules, after the last rule | Opens the form, focus the rule type; an invalid submit focuses the first named error; Add rule closes it and refocuses "Add a rule" | — | Rule type: ←/→ |
 | Vault chevron | per vault, before the hold button | Open or close its drawer | — | — |
 | Hold to break seal | per sealed vault, after the chevron | Open confirm, focus "Break seal" | Cancel confirm | — |
 | Drawer | modal | — | Close, return focus | Tabs: ←/→ |

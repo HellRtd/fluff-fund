@@ -11,6 +11,7 @@
 // Keyboard Navigation table, and the contrast table (scripts/contrast.mjs). Task 10: the routing canvas (figures, keys,
 // drag, linked pills, persistence, paused and reduced-motion pulses, reflow at 320 to 1440 px). Task 11: the Unassigned pill
 // (one copy per width, ring, pulse, dialog, assign), the drawer's rebalance tradeoff, monthly pacing and the rollover segment.
+// Task 12: savings micro-rules (skip button, counter, round-up sweep, rule form, chip flight, reduced motion).
 // Exits 1 on any error or violation.
 // Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
@@ -1968,16 +1969,175 @@ async function pacingPass(browser, theme) {
   }
 }
 
+// Task 12: savings micro-rules in the leak analyzer. Time is pinned to 10 Dec 2026 (routingPage), so "Rs 550 waiting" matches.
+async function rulesPass(browser, theme) {
+  const counter = (page) => page.locator('[data-rules-counter] span.sr-only').first();
+  const counterText = async (page) => norm((await counter(page).textContent()) ?? '');
+  const skipBtns = (page) => page.locator('#cashflow ul').first().getByRole('button', { name: /^\+ Rs/ });
+  for (const width of [1440, 375]) {
+    const { context, page } = await routingPage(browser, theme, { width, height: 900 });
+    const label = `${theme} ${width}px`;
+    const card = page.locator('#cashflow h3', { hasText: 'Leak analyzer' }).locator('xpath=ancestor::div[contains(@class,"spotlight")][1]');
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(900);
+
+    // Only the PickMe Food row has a skip button.
+    const buttons = await skipBtns(page).count();
+    const pickme = await page.locator('#cashflow ul').first().locator('li', { hasText: 'PickMe Food' }).getByRole('button', { name: /^\+ Rs 1,500/ }).count();
+    console.log(`  rules ${label}: skip buttons ${buttons}, on PickMe Food ${pickme}`);
+    if (buttons !== 1 || pickme !== 1) fail(`rules ${label}: expected one "+ Rs 1,500" on PickMe Food (total ${buttons}, PickMe ${pickme})`);
+    await card.screenshot({ path: path.join(outDir, `t12-leak-${width}-${theme}.png`) });
+    await runAxe(page, `${label} leak analyzer with rules`);
+
+    // Skip: counter rolls to Rs 1,986,500, a toast with Undo, an announcement naming Leica Q3.
+    const before = await counterText(page);
+    await skipBtns(page).first().click();
+    const said = norm(await page.locator('[role="status"]').first().textContent());
+    await page.waitForTimeout(1600);
+    const after = await counterText(page);
+    const undo = page.getByRole('button', { name: 'Undo' });
+    console.log(`  rules ${label}: counter "${before}" -> "${after}", Undo ${await undo.count()}, said "${said}"`);
+    if (!/Rs 1,985,000$/.test(before)) fail(`rules ${label}: counter before "${before}"`);
+    if (!/Rs 1,986,500$/.test(after)) fail(`rules ${label}: counter after "${after}"`);
+    if ((await undo.count()) !== 1) fail(`rules ${label}: no Undo toast after the skip`);
+    if (!/Leica Q3/.test(said)) fail(`rules ${label}: announcement "${said}" does not name Leica Q3`);
+    await undo.click();
+    await page.waitForTimeout(1600);
+    const restored = await counterText(page);
+    if (!/Rs 1,985,000$/.test(restored)) fail(`rules ${label}: Undo left the counter at "${restored}"`);
+
+    // Round-up: Rs 550 waiting, one trigger, then it is spent.
+    const trigger = () => page.getByRole('button', { name: /^Trigger rule now \(\+ Rs 550\)/ });
+    if ((await page.getByText(/Rs\s550\swaiting/).count()) < 1) fail(`rules ${label}: "Rs 550 waiting" missing`);
+    await trigger().click();
+    await page.waitForTimeout(1500);
+    const gone = (await trigger().count()) === 0;
+    const movedSoFar = await page.getByText('Rs 550 moved so far').count();
+    console.log(`  rules ${label}: trigger gone ${gone}, "Rs 550 moved so far" ${movedSoFar}`);
+    if (!gone) fail(`rules ${label}: the trigger button is still there after sweeping`);
+    if (movedSoFar !== 1) fail(`rules ${label}: "Rs 550 moved so far" shows ${movedSoFar} time(s)`);
+    const rf = await page.evaluate(() => document.activeElement?.getAttribute('role'));
+    if (rf !== 'switch') fail(`rules ${label}: focus after the sweep is on "${rf}", expected the rule's switch`);
+
+    // The form: empty submit names its errors and focuses the first.
+    await page.getByRole('button', { name: 'Add a rule' }).click();
+    await page.waitForTimeout(500);
+    const form = page.getByRole('form', { name: 'Add a savings rule' });
+    const kindFocus = await page.evaluate(() => document.activeElement?.getAttribute('type'));
+    if (kindFocus !== 'radio') fail(`rules ${label}: opening the form did not focus the rule type`);
+    await form.getByLabel('Amount moved each time').fill('');
+    await form.getByLabel('Label').fill('');
+    await form.getByRole('button', { name: 'Add rule' }).click();
+    await page.waitForTimeout(300);
+    const errs = await form.locator('p[id$="-error"]').allTextContents();
+    const focusId = await page.evaluate(() => document.activeElement?.id ?? '');
+    const merchantId = await form.getByLabel('Applies to').getAttribute('id');
+    console.log(`  rules ${label}: empty submit errors ${JSON.stringify(errs)}, focus on the first ${focusId === merchantId}`);
+    if (errs.length < 3) fail(`rules ${label}: empty submit shows ${errs.length} error(s)`);
+    if (focusId !== merchantId) fail(`rules ${label}: focus after an empty submit is on "${focusId}", expected the merchant select`);
+    if ((await form.getByLabel('Applies to').getAttribute('aria-invalid')) !== 'true') fail(`rules ${label}: merchant select is not aria-invalid`);
+    await form.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(outDir, `t12-form-errors-${width}-${theme}.png`) });
+    await runAxe(page, `${label} rule form open with errors`);
+
+    // A valid skip rule on Cocktail bar for Rs 2,000.
+    await form.getByLabel('Applies to').selectOption('Cocktail bar');
+    await form.getByLabel('Amount moved each time').fill('2,000');
+    await form.getByLabel('Label').fill('Skip a bar tab');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(outDir, `t12-form-filled-${width}-${theme}.png`) });
+    await form.getByRole('button', { name: 'Add rule' }).click();
+    await page.waitForTimeout(700);
+    const bar = () => page.locator('#cashflow ul').first().locator('li', { hasText: 'Cocktail bar' }).getByRole('button', { name: /^\+ Rs 2,000/ });
+    if ((await bar().count()) !== 1) fail(`rules ${label}: the Cocktail bar row did not gain "+ Rs 2,000"`);
+    const addFocus = await activeName(page);
+    if (addFocus !== 'Add a rule') fail(`rules ${label}: focus after adding is on "${addFocus}"`);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(SETTLE_MS);
+    // Walk the page so the scroll reveals above the analyzer finish before axe reads them.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.documentElement.scrollHeight; y += 400) {
+        window.scrollTo(0, y);
+        await new Promise((r) => setTimeout(r, 60));
+      }
+    });
+    await page.waitForTimeout(1800);
+    if ((await bar().count()) !== 1) fail(`rules ${label}: the Cocktail bar rule did not persist across reload`);
+    console.log(`  rules ${label}: Cocktail bar "+ Rs 2,000" added and persisted`);
+
+    await page.getByRole('button', { name: 'Add a rule' }).click();
+    await page.waitForTimeout(500);
+    await page.locator('#cashflow').getByRole('form', { name: 'Add a savings rule' }).scrollIntoViewIfNeeded();
+    await runAxe(page, `${label} rule form open`);
+    await checkReflow(page, `${label} rule form open`);
+    await page.getByRole('heading', { name: 'Savings rules' }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(outDir, `t12-rules-${width}-${theme}.png`) });
+    await context.close();
+  }
+
+  // Round-up form variant at 320 px: no overflow.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 320, height: 640 });
+    await page.getByRole('button', { name: 'Add a rule' }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Add a rule' }).click();
+    await page.waitForTimeout(500);
+    await page.getByRole('form', { name: 'Add a savings rule' }).getByText('Round up', { exact: true }).click();
+    await page.waitForTimeout(300);
+    await checkReflow(page, `${theme} 320px rules form (round up)`);
+    await page.locator('#cashflow ul').first().scrollIntoViewIfNeeded();
+    await checkReflow(page, `${theme} 320px rules panel`);
+    await context.close();
+  }
+
+  // Reduced motion: no chip overlay element on a trigger, and the counter still updates.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 }, { reducedMotion: 'reduce' });
+    await page.locator('#cashflow ul').first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    let seen = 0;
+    await skipBtns(page).first().click();
+    for (let i = 0; i < 12; i++) {
+      seen += await page.locator('[data-chip-flight]').count();
+      await page.waitForTimeout(80);
+    }
+    const after = await counterText(page);
+    console.log(`  rules ${theme} reduced motion: chip overlays seen ${seen}, counter "${after}"`);
+    if (seen !== 0) fail(`rules ${theme} reduced motion: a chip overlay appeared`);
+    if (!/Rs 1,986,500$/.test(after)) fail(`rules ${theme} reduced motion: counter "${after}"`);
+    await context.close();
+  }
+
+  // With motion, the overlay exists in flight, is aria-hidden, and is gone after landing.
+  {
+    const { context, page } = await routingPage(browser, theme, { width: 1440, height: 900 });
+    await page.locator('#cashflow ul').first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    await skipBtns(page).first().click();
+    await page.waitForTimeout(120);
+    const flying = await page.locator('[data-chip-flight][aria-hidden="true"]').count();
+    await page.waitForTimeout(1800);
+    const left = await page.locator('[data-chip-flight]').count();
+    console.log(`  rules ${theme}: chip overlay in flight ${flying}, after landing ${left}`);
+    if (flying !== 1) fail(`rules ${theme}: no aria-hidden chip overlay during the flight`);
+    if (left !== 0) fail(`rules ${theme}: the chip overlay stayed after landing`);
+    await context.close();
+  }
+}
+
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
 // SHOOT_T11=1 runs only the Task 11 groups.
 const T11_ONLY = process.env.SHOOT_T11 === '1';
+// SHOOT_T12=1 runs only the Task 12 group.
+const T12_ONLY = process.env.SHOOT_T12 === '1';
 const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
     console.log(`theme ${theme}`);
 
-    if (!FINAL_ONLY && !T11_ONLY) {
+    if (!FINAL_ONLY && !T11_ONLY && !T12_ONLY) {
       const desk = await openPage(browser, theme, { width: 1440, height: 900 });
       await desk.page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}.png`), fullPage: true });
       await runAxe(desk.page, `${theme} 1440`);
@@ -2022,15 +2182,18 @@ try {
 
     }
 
-    if (!T11_ONLY) {
+    if (!T11_ONLY && !T12_ONLY) {
       await responsivePass(browser, theme);
       await effectsPass(browser, theme);
       await keyboardPass(browser, theme);
       await routingPass(browser, theme);
     }
-    await unassignedPass(browser, theme);
-    await tradeoffPass(browser, theme);
-    await pacingPass(browser, theme);
+    if (!T12_ONLY) {
+      await unassignedPass(browser, theme);
+      await tradeoffPass(browser, theme);
+      await pacingPass(browser, theme);
+    }
+    await rulesPass(browser, theme);
   }
   console.log('contrast table against src/index.css');
   if (checkContrast()) fail('contrast: a pair is under its required ratio');
