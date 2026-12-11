@@ -17,3 +17,11 @@ test('flat projection when no goal has a rate', () => { const z = { ...seed, pri
 test('monotonePath never overshoots between points', () => { const d = monotonePath([[0, 0], [1, 10], [2, 10], [3, 20]]);
   const ys = [...d.matchAll(/-?\d+\.?\d*,(-?\d+\.?\d*)/g)].map(x => Number(x[1])); expect(Math.min(...ys)).toBeGreaterThanOrEqual(0); expect(Math.max(...ys)).toBeLessThanOrEqual(20);
   expect(d.startsWith('M0,0')).toBe(true); expect(d.endsWith('3,20')).toBe(true); });
+test('with auto-sweep on, the primary curve reaches its target at its ETA', () => {
+  const quiet = { ...seed, autoSweep: true, ledger: seed.ledger.filter((i) => !(i.kind === 'impulse' && ['daraz', 'pickme', 'odel'].includes(i.id))) };
+  const m = computeModel(quiet, now);
+  const g = m.goals.find((x) => x.isPrimary)!;
+  expect(g.rolloverCents).toBeGreaterThan(0);
+  const alone = projectedTotalAt({ ...m, goals: [g] }, g.etaDays);
+  expect(alone).toBeCloseTo(g.goal.targetCents, 0);
+});

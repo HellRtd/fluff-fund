@@ -1,17 +1,17 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Plus } from "lucide-react";
-import { createPortal } from "react-dom";
-import { useCallback, useId, useRef, useState, type RefObject } from "react";
-import { formatMoney } from "../../lib/money";
-import { MAX_RULES, pendingRoundUp, planTrigger } from "../../lib/rules";
-import type { SavingsRule } from "../../lib/types";
-import { springs } from "../../motion/springs";
-import { appStore, useApp } from "../../state/store";
-import { Odometer } from "../ui/Odometer";
-import { RuleForm } from "./RuleForm";
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Plus } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useCallback, useId, useRef, useState, type RefObject } from 'react';
+import { formatMoney } from '../../lib/money';
+import { MAX_RULES, pendingRoundUp, planTrigger } from '../../lib/rules';
+import type { SavingsRule } from '../../lib/types';
+import { springs } from '../../motion/springs';
+import { appStore, useApp } from '../../state/store';
+import { Odometer } from '../ui/Odometer';
+import { RuleForm } from './RuleForm';
 
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent";
+  'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
 interface Flight {
   id: number;
@@ -97,10 +97,10 @@ function Switch({
       <span className="sr-only">{label}</span>
       <span
         aria-hidden="true"
-        className={`relative h-6 w-11 rounded-full border transition-colors ${on ? "border-accent-fill bg-accent-fill" : "border-control bg-fg/5"}`}
+        className={`relative h-6 w-11 rounded-full border transition-colors ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
       >
         <motion.span
-          className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? "bg-on-accent" : "bg-muted"}`}
+          className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? 'bg-on-accent' : 'bg-muted'}`}
           animate={{ x: on ? 20 : 0 }}
           transition={springs.snappy}
         />
@@ -131,11 +131,11 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
   const vault = data.vaults.find((v) => v.id === rule.targetVaultId);
   const waiting =
-    rule.kind === "roundup" ? pendingRoundUp(data, rule.id, now).cents : 0;
+    rule.kind === 'roundup' ? pendingRoundUp(data, rule.id, now).cents : 0;
   const destination =
-    rule.kind === "skip"
-      ? `Moves to ${primary ? primary.shortName : "your Primary Focus"}`
-      : `Sweeps into ${vault?.name ?? "a vault"}`;
+    rule.kind === 'skip'
+      ? `Moves to ${primary ? primary.shortName : 'your Primary Focus'}`
+      : `Sweeps into ${vault?.name ?? 'a vault'}`;
   const canSweep = planTrigger(data, rule.id, now) !== null;
 
   return (
@@ -149,24 +149,24 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
         onToggle={() => appStore.getState().toggleRule(rule.id)}
       />
       <div
-        className={`min-w-0 flex-1 basis-48 ${rule.enabled ? "" : "opacity-60"}`}
+        className={`min-w-0 flex-1 basis-48 ${rule.enabled ? '' : 'opacity-60'}`}
       >
         <div className="text-sm font-medium break-words">{rule.label}</div>
         <div className="mt-0.5 text-xs text-muted">
-          {destination}.{" "}
+          {destination}.{' '}
           <span ref={moved} className="font-mono tnum" data-moved>
             {formatMoney(rule.movedCents)} moved so far
           </span>
         </div>
-        {rule.kind === "roundup" && (
+        {rule.kind === 'roundup' && (
           <div className="mt-0.5 text-xs text-muted">
-            <span className="font-mono tnum">{formatMoney(waiting)}</span>{" "}
+            <span className="font-mono tnum">{formatMoney(waiting)}</span>{' '}
             waiting
           </div>
         )}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {rule.kind === "roundup" && canSweep && (
+        {rule.kind === 'roundup' && canSweep && (
           <button
             type="button"
             onClick={(e) => {
@@ -180,7 +180,7 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
             }}
             className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 ${FOCUS}`}
           >
-            Trigger rule now (+{" "}
+            Trigger rule now (+{' '}
             <span className="font-mono tnum">{formatMoney(waiting)}</span>)
           </button>
         )}

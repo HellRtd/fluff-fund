@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { formatMoney } from '../../lib/money';
+import { routeSplits } from '../../lib/router';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp, useModel } from '../../state/store';
 import { goalShade, LEFTOVER_HATCH } from '../drawer/AllocateTab';
@@ -11,20 +12,15 @@ const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / 
 export function SurplusSplit() {
   const model = useModel();
   const profile = useApp((s) => s.data.profile);
-  const ledger = useApp((s) => s.data.ledger);
-  const redirectedIds = useApp((s) => s.data.redirectedIds);
 
   const surplus = Math.max(0, model.surplusCents);
-  const recurring = ledger
-    .filter((i) => i.kind === 'recurring' && !redirectedIds.includes(i.id))
-    .reduce((s, i) => s + i.amountCents, 0);
-  const discretionary = recurring + profile.discretionaryBudgetCents;
-  const income = profile.netIncomeCents;
-  const funnelStart = income > 0 ? ((profile.fixedCostsCents + discretionary) / income) * 100 : 0;
+  const data = useApp((s) => s.data);
+  const { incomeCents: income, essentialsCents, discretionaryCents } = routeSplits(data);
+  const funnelStart = income > 0 ? ((essentialsCents + discretionaryCents) / income) * 100 : 0;
 
   const incomeBar = [
-    { key: 'fixed', label: 'Fixed', cents: profile.fixedCostsCents, cls: 'bg-fg/8' },
-    { key: 'disc', label: 'Discretionary', cents: discretionary, cls: 'bg-fg/15' },
+    { key: 'fixed', label: 'Fixed essentials', cents: essentialsCents, cls: 'bg-fg/8' },
+    { key: 'disc', label: 'Discretionary buffer', cents: discretionaryCents, cls: 'bg-fg/15' },
     { key: 'surplus', label: 'Surplus', cents: surplus, cls: 'bg-accent-fill' },
   ];
 

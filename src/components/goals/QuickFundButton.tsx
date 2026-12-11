@@ -51,7 +51,7 @@ export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonP
           initial={{ opacity: 1, y: 0 }}
           animate={{ opacity: 0, y: -30 }}
           transition={{ duration: 1.1, ease: EASE_OUT_EXPO }}
-          className="pointer-events-none absolute -top-1 right-3 font-mono text-[13px] font-medium text-growth"
+          className="pointer-events-none absolute -top-1 right-3 font-mono text-[13px] font-medium text-growth tnum"
         >
           {ghost.text}
         </motion.span>

@@ -5,6 +5,7 @@ import { formatCompact, formatMoney } from '../../lib/money';
 import { monotonePath, projectedTotalAt, projectionSeries } from '../../lib/projection';
 import type { Model } from '../../lib/types';
 import { springs } from '../../motion/springs';
+import { appStore } from '../../state/store';
 
 const STEP = 50000000; // y-axis rounds to Rs 500,000
 const SNAP_PX = 24;
@@ -41,7 +42,8 @@ export function VelocityChart({ model }: { model: Model }) {
   const restDay = markers.find((m) => m.goalId === model.primaryGoalId)?.day ?? horizonDays * 0.3;
   const [hoverDay, setHoverDay] = useState<number | null>(null);
   const [tipHidden, setTipHidden] = useState(false);
-  const [readout, setReadout] = useState('');
+  const speak = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(speak.current), []);
   const [pointerInside, setPointerInside] = useState(false);
   // Below md the resting tooltip would cover most markers, so it waits for a tap or a key.
   const [engaged, setEngaged] = useState(false);
@@ -127,7 +129,12 @@ export function VelocityChart({ model }: { model: Model }) {
     setHoverDay(m.day);
     setTipHidden(false);
     setEngaged(true);
-    setReadout(`${formatDate(dateAt(m.day))}: ${formatMoney(m.cents)}, ${m.label} fully funded`);
+    // The page has one live region (the Announcer); stepping waits 400 ms so held arrows speak only where they stop.
+    clearTimeout(speak.current);
+    speak.current = setTimeout(
+      () => appStore.getState().announce(`${formatDate(dateAt(m.day))}: ${formatMoney(m.cents)}, ${m.label} fully funded`),
+      400,
+    );
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -192,13 +199,10 @@ export function VelocityChart({ model }: { model: Model }) {
             <li>No goal has a funding date yet.</li>
           )}
         </ul>
-        <div className="sr-only" aria-live="polite">
-          {readout}
-        </div>
 
         {grid.map((g) => (
           <div key={g.f} className="absolute inset-x-0 border-t border-dashed border-fg/8" style={{ top: pct(g.f) }}>
-            <span data-axis-label className="absolute top-1 right-0 font-mono text-[10px] text-muted">
+            <span data-axis-label className="absolute top-1 right-0 font-mono text-[10px] text-muted tnum">
               {g.label}
             </span>
           </div>
@@ -269,7 +273,7 @@ export function VelocityChart({ model }: { model: Model }) {
             className={`pointer-events-none absolute w-(--tip-w) rounded-2xl ${engaged ? '' : 'max-md:hidden'} border border-fg/12 bg-glass px-3 py-2.5 backdrop-blur-md md:px-3.5 md:py-3`}
             style={{ left: tipLeft, top: tipTop }}
           >
-            <div className="font-mono text-[11px] text-muted">{formatDate(dateAt(day))}</div>
+            <div className="font-mono text-[11px] text-muted tnum">{formatDate(dateAt(day))}</div>
             <div className="mt-1 font-mono text-base tnum md:text-lg">{formatMoney(value)}</div>
             {onMarker && <div className="mt-1.5 text-xs text-accent">{onMarker.label} fully funded</div>}
           </motion.div>
@@ -280,7 +284,7 @@ export function VelocityChart({ model }: { model: Model }) {
         {months.map((mo) => (
           <span
             key={mo.label}
-            className={`absolute -translate-x-1/2 font-mono text-[10px] whitespace-nowrap text-muted ${mo.even ? '' : 'max-md:hidden'}`}
+            className={`absolute -translate-x-1/2 font-mono text-[10px] whitespace-nowrap text-muted tnum ${mo.even ? '' : 'max-md:hidden'}`}
             style={{ left: pct(mo.f) }}
           >
             {mo.label}

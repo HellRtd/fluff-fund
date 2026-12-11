@@ -53,7 +53,6 @@ export default function App() {
         <NoiseOverlay />
         <SkipLink />
         <Announcer />
-        <Toasts />
         <div className="mx-auto max-w-[1360px] px-5 pt-5 md:px-10">
           <Header />
           <main id="main" tabIndex={-1} className="outline-none">
@@ -86,6 +85,7 @@ export default function App() {
           </main>
           <Footer />
         </div>
+        <Toasts />
         <AllocatorDrawer />
       </SmoothScrollProvider>
     </MotionConfig>

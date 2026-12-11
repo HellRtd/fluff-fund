@@ -8,6 +8,7 @@ import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
 import { Odometer } from '../ui/Odometer';
+import { focusAfterRemoval } from './focusAfterRemoval';
 import { GoalMenu } from './GoalMenu';
 import { QuickFundRow } from './QuickFundButton';
 import { SegmentedProgress } from './SegmentedProgress';
@@ -29,6 +30,7 @@ function PurchaseButton({ goalId, shortName }: { goalId: string; shortName: stri
           appStore.getState().announce(`Press again to confirm purchasing ${shortName}.`);
           return;
         }
+        focusAfterRemoval(goalId);
         appStore.getState().markPurchased(goalId);
       }}
       className={`h-11 rounded-full bg-accent-fill px-[18px] text-sm font-semibold text-on-accent ${FOCUS}`}

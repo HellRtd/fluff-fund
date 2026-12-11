@@ -27,7 +27,11 @@ const DEFAULT_HORIZON = 12 * DAYS_PER_MONTH;
 export function projectedTotalAt(model: Model, day: number): number {
   return model.goals.reduce(
     (sum, g) =>
-      sum + Math.min(g.goal.targetCents, g.goal.savedCents + g.boostCents + (g.rateCents * day) / DAYS_PER_MONTH),
+      sum +
+      Math.min(
+        g.goal.targetCents,
+        g.goal.savedCents + g.boostCents + g.rolloverCents + (g.rateCents * day) / DAYS_PER_MONTH,
+      ),
     0,
   );
 }

@@ -28,6 +28,8 @@ export interface UiState {
   livePaused: boolean;
   announcement: string;
   announcementId: number;
+  /** Counts Reset demo data, so views that keep a baseline can start a new one. */
+  resetId: number;
 }
 
 export interface Toast {
@@ -85,6 +87,7 @@ const initialUi = (): UiState => ({
   livePaused: false,
   announcement: '',
   announcementId: 0,
+  resetId: 0,
 });
 
 function slugify(name: string): string {
@@ -112,20 +115,26 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
   let toastSeq = 0;
 
   return createStore<AppStore>()((set, get) => {
+    // Undo restores a whole snapshot, so a toast keeps its Undo only until the next change to the data.
+    const withoutUndo = (toasts: Toast[]): Toast[] => toasts.map(({ undo: _undo, ...rest }) => rest);
     const toastPatch = (s: AppStore, text: string, undo?: AppState) => ({
-      toasts: [...s.toasts, { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
+      toasts: [...withoutUndo(s.toasts), { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
       ui: { ...s.ui, announcement: text, announcementId: s.ui.announcementId + 1 },
     });
     // Every write keeps the buffer within its limit: a change that lowers the limit (an un-redirect) lowers the buffer.
     const settle = (data: AppState) => withBudgetInLimit(applyFundedRules(data));
-    const commit = (data: AppState) => set({ data: settle(data) });
+    const commit = (data: AppState) => set((s) => ({ data: settle(data), toasts: withoutUndo(s.toasts) }));
     const commitWithToast = (data: AppState, text: string, undo: AppState) =>
       set((s) => ({ data: settle(data), ...toastPatch(s, text, undo) }));
     // Allocation moves are undone in the drawer, so these announce without a toast (spec §11.3).
     const commitAndAnnounce = (data: AppState, text: (next: AppState) => string) =>
       set((s) => {
         const next = settle(data);
-        return { data: next, ui: { ...s.ui, announcement: text(next), announcementId: s.ui.announcementId + 1 } };
+        return {
+          data: next,
+          toasts: withoutUndo(s.toasts),
+          ui: { ...s.ui, announcement: text(next), announcementId: s.ui.announcementId + 1 },
+        };
       });
 
     return {
@@ -245,7 +254,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         };
         const created = next.goals.find((g) => g.id === id)!;
         if (input.makePrimary && created.savedCents < created.targetCents) next = { ...next, primaryGoalId: id };
-        set((s) => ({ data: settle(next), ui: { ...s.ui, highlightGoalId: id } }));
+        set((s) => ({ data: settle(next), toasts: withoutUndo(s.toasts), ui: { ...s.ui, highlightGoalId: id } }));
         return id;
       },
 
@@ -380,7 +389,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       resetDemo() {
-        set({ data: createSeedState(new Date()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId } });
+        set({ data: createSeedState(new Date()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId, resetId: get().ui.resetId + 1 } });
         saveState(safeLocalStorage(), get().data);
       },
 
@@ -413,6 +422,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
           data: toast.undo ?? s.data,
           toasts: s.toasts.filter((t) => t.id !== id),
         }));
+        get().announce('Undone.');
       },
 
       setLivePaused(paused) {

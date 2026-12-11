@@ -3,6 +3,7 @@ import { Ellipsis } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { springs } from '../../motion/springs';
 import { appStore } from '../../state/store';
+import { focusAfterRemoval } from './focusAfterRemoval';
 
 interface GoalMenuProps {
   goalId: string;
@@ -123,6 +124,7 @@ export function GoalMenu({ goalId, name }: GoalMenuProps) {
                   return;
                 }
                 close(false);
+                focusAfterRemoval(goalId);
                 appStore.getState().deleteGoal(goalId);
               }}
             >

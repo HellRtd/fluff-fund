@@ -154,7 +154,7 @@ export function LeakAnalyzer() {
                       onClick={() => toggle(item, gain)}
                       className={`min-h-11 rounded-full bg-growth-soft px-3 text-xs whitespace-nowrap text-growth ${FOCUS}`}
                     >
-                      {gain !== null ? formatDays(gain) : 'Redirected'} sooner, undo
+                      {gain !== null ? `${formatDays(gain)} sooner, undo` : 'Redirected, undo'}
                       <span className="sr-only"> redirect of {item.merchant}</span>
                     </button>
                   ) : !primary ? (

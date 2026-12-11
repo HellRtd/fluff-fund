@@ -934,6 +934,12 @@ async function shrinkPass(browser, theme) {
     await page.getByRole('menuitem', { name: 'Delete goal' }).click();
     await page.getByRole('menuitem', { name: 'Confirm delete' }).click();
     await page.waitForTimeout(700);
+    const heldOn = await page.evaluate(() => {
+      const a = document.activeElement;
+      return a && a !== document.body ? `${a.tagName} ${a.id}` : 'BODY';
+    });
+    console.log(`  shrink ${theme} 390: after deleting ${name} focus is on ${heldOn}`);
+    if (heldOn === 'BODY') fail(`shrink ${theme}: focus fell to body after deleting ${name}`);
   }
   await page.waitForTimeout(800);
   const after = await height();
@@ -1305,7 +1311,11 @@ async function keyboardPass(browser, theme) {
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     await tabTo(page, /^Projected savings/, 'the projection chart');
-    const readout = () => page.locator('[aria-label^="Projected savings"] [aria-live="polite"]').textContent().then(norm);
+    // The chart speaks through the page's one Announcer, 400 ms after the last step.
+    const readout = async () => {
+      await page.waitForTimeout(700);
+      return norm(await page.locator('[role="status"]').first().textContent());
+    };
     const tooltips = () => page.locator('[aria-label^="Projected savings"] > div.pointer-events-none.rounded-2xl').count();
     await page.keyboard.press('ArrowRight');
     const r1 = await readout();
@@ -1347,13 +1357,25 @@ async function keyboardPass(browser, theme) {
     await context.close();
   }
   {
+    // A later change strips Undo from the standing toast, so it cannot revert that change.
+    const { context, page } = await start();
+    await page.getByRole('button', { name: /^\+ Rs 10,000 to Tokyo/ }).click();
+    await page.waitForTimeout(500);
+    const had = await page.getByRole('button', { name: 'Undo', exact: true }).count();
+    await page.getByRole('switch', { name: /^Auto-sweep/ }).click();
+    await page.waitForTimeout(500);
+    const left = await page.getByRole('button', { name: 'Undo', exact: true }).count();
+    row(had === 1 && left === 0, `a later change removes the deposit's Undo (${had} then ${left})`);
+    await context.close();
+  }
+  {
     const { context, page } = await start();
     await tabTo(page, /^\+ Rs 10,000 to Tokyo/, 'Tokyo +10,000');
     await page.keyboard.press('Space');
     await page.waitForTimeout(500);
     const spaced = await safeToSpend(page);
     row(spaced === 'Rs 470,000', `Space on quick-fund deposits (${spaced})`);
-    for (let i = 0; i < 200 && !(await activeName(page)).startsWith('Undo'); i++) await page.keyboard.press('Shift+Tab');
+    for (let i = 0; i < 200 && !(await activeName(page)).startsWith('Undo'); i++) await page.keyboard.press('Tab');
     const onUndo = (await activeName(page)).startsWith('Undo');
     if (onUndo) {
       await page.keyboard.press('Enter');

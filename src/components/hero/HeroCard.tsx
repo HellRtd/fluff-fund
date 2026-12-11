@@ -107,7 +107,7 @@ export function HeroCard({ children }: { children?: ReactNode }) {
                   Monthly savings velocity
                 </span>
               </p>
-              <p className="m-0 mt-2.5 font-serif text-[44px] leading-[1.05] tracking-[-0.02em] sm:text-[52px]">
+              <p className="m-0 mt-2.5 font-serif text-[44px] leading-[1.05] tracking-[-0.02em] tnum sm:text-[52px]">
                 {formatMoney(model.velocityCents)}
                 <span className="ml-0.5 text-xl text-muted"> a month</span>
               </p>
@@ -126,7 +126,7 @@ export function HeroCard({ children }: { children?: ReactNode }) {
           <div className="pt-[18px] pb-4 md:pr-5 md:pb-0">
             <p className="m-0 text-xs text-muted">Next to fund</p>
             <p className="m-0 mt-1.5 font-medium">{next ? next.goal.name : 'Nothing scheduled'}</p>
-            {next?.etaDate && <p className="m-0 mt-0.5 font-mono text-xs text-muted">{formatDate(next.etaDate)}</p>}
+            {next?.etaDate && <p className="m-0 mt-0.5 font-mono text-xs text-muted tnum">{formatDate(next.etaDate)}</p>}
           </div>
           <div className="border-t border-fg/8 pt-[18px] pb-4 md:border-t-0 md:border-l md:px-5 md:pb-0">
             <p className="m-0 text-xs text-muted">Goals funded</p>

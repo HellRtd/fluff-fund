@@ -85,7 +85,7 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Projection chart | in hero | — | Hide tooltip | ←/→ markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | — | — |
 | Quick-fund | per card | Deposit; toast with Undo | — | — |
-| Card menu | per card | Open popover, focus first item | Close, refocus trigger | ↑/↓ items |
+| Card menu | per card | Open popover, focus first item; after Delete, focus moves to the next card heading (else the previous, else the section title) | Close, refocus trigger | ↑/↓ items |
 | Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End; at the limit →/↑/PageUp/End open the rebalance tradeoff |
 | Pull from another goal | in drawer, under a slider at its limit | Open the rebalance tradeoff, focus "Pull" | — | — |
 | Rebalance tradeoff: Pull from, Pull, Not now | in drawer, under its slider | Pull moves the allocation and announces it; Not now closes | Close, refocus the slider | Pull from: ↑/↓ donors |
@@ -99,6 +99,7 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Add a rule form | Savings rules, after the last rule | Opens the form, focus the rule type; an invalid submit focuses the first named error; Add rule closes it and refocuses "Add a rule" | — | Rule type: ←/→ |
 | Vault chevron | per vault, before the hold button | Open or close its drawer | — | — |
 | Hold to break seal | per sealed vault, after the chevron | Open confirm, focus "Break seal" | Cancel confirm | — |
+| Toast: Undo, Dismiss | after the footer, before the drawer; reachable only while a toast shows | Undo restores the change; Dismiss closes. A later change removes a toast's Undo | — | — |
 | Drawer | modal | — | Close, return focus | Tabs: ←/→ |
 
 ### Screen Reader

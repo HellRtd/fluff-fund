@@ -46,6 +46,27 @@ describe('app store', () => {
     expect(st.getState().data).toBe(before);
     expect(st.getState().toasts.find((x) => x.id === t.id)).toBeUndefined();
   });
+  test('a later change strips Undo from standing toasts; undo still works when nothing followed', () => {
+    const before = st.getState().data;
+    st.getState().quickFund('leica', 5000000);
+    const t = st.getState().toasts.at(-1)!;
+    st.getState().setDiscretionaryBudget(5000000);
+    expect(st.getState().toasts.find((x) => x.id === t.id)!.undo).toBeUndefined();
+    st.getState().undoToast(t.id);
+    expect(st.getState().data.profile.discretionaryBudgetCents).toBe(5000000);
+    st.getState().quickFund('leica', 5000000);
+    const u = st.getState().toasts.at(-1)!;
+    st.getState().undoToast(u.id);
+    expect(st.getState().ui.announcement).toBe('Undone.');
+    expect(before.goals.find((g) => g.id === 'leica')!.savedCents).toBeLessThan(
+      st.getState().data.goals.find((g) => g.id === 'leica')!.savedCents,
+    );
+  });
+  test('resetDemo bumps resetId so the canvas baseline restarts', () => {
+    const id = st.getState().ui.resetId;
+    st.getState().resetDemo();
+    expect(st.getState().ui.resetId).toBe(id + 1);
+  });
   test('addGoal refuses a ninth goal', () => {
     const input = { name: 'Fellow Ode', category: 'Home', targetCents: 9500000, startingCents: 0, vaultId: 'fixed-deposit', allocationCents: 0, makePrimary: false };
     for (let i = 0; i < 3; i++) expect(st.getState().addGoal(input)).not.toBeNull();

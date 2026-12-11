@@ -51,16 +51,27 @@ The target is WCAG 2.2 AA in both themes. Axe-core reports no violations for the
 | Skip to content | 1 | Jumps to `main` | none | none |
 | Brand link | 2 | Scroll to top | none | none |
 | Nav tabs | 3 to 6 | Glide to section, focus its heading | none | none |
-| Theme toggle | 7 | Switch theme, announce it | none | none |
-| New goal | 8 | Open drawer on New goal | none | none |
+| Unassigned pill | 7 from md; below md in the hero, after the total | Open "Give it a job", focus its first option | Close, refocus the pill | none |
+| "Give it a job" options | in its dialog, one per unfunded goal | Assign the whole amount, announce it, close, refocus the pill | Close, refocus the pill | none |
+| Theme toggle | 8 | Switch theme, announce it | none | none |
+| New goal | 9 | Open drawer on New goal | none | none |
 | Pause live figures | in hero | Pause or resume tickers, pulse, shimmer | none | none |
-| Projection chart | in hero | none | Hide tooltip | Left and right step markers, Home and End jump to the ends |
+| Projection chart | in hero | none | Hide tooltip | Left and right markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | none | none |
 | Quick-fund | per card | Deposit; toast with Undo | none | none |
-| Card menu | per card | Open popover, focus first item | Close, refocus trigger | Up and down move between items |
-| Allocation slider | in drawer | none | Close drawer | Left and right Rs 1,000, Shift Rs 10,000, Home and End |
+| Card menu | per card | Open popover, focus first item; after Delete, focus moves to the next card heading (else the previous, else the section title) | Close, refocus trigger | Up and down items |
+| Allocation slider | in drawer | none | Close drawer | Left and right Rs 1,000, Shift Rs 10,000, Home/End; at the limit right, up/PageUp/End open the rebalance tradeoff |
+| Pull from another goal | in drawer, under a slider at its limit | Open the rebalance tradeoff, focus "Pull" | none | none |
+| Rebalance tradeoff: Pull from, Pull, Not now | in drawer, under its slider | Pull moves the allocation and announces it; Not now closes | Close, refocus the slider | Pull from: Up and down donors |
+| Auto-sweep switch | Monthly pacing card, Overview | Switch the sweep on or off | none | none |
+| Routing canvas Restore, −, + | Cashflow canvas, before the ledger | Restore the opening buffer, or step Rs 1,000 | none | none |
+| Discretionary buffer and Goal pool pills | Cashflow canvas, each between its − and + | Announce on key release | none | Left and right Rs 1,000, Shift or PageUp/PageDown Rs 10,000, Home/End |
 | Filters | ledger | Select filter | none | none |
 | Redirect / Undo | per row | Toggle redirect | none | none |
+| Skip button ("+ Rs 1,500") | per impulse row with a matching rule, before Redirect | Move the rule's amount to the Primary Focus, toast with Undo, announce it | none | none |
+| Rule switch, Trigger rule now, Delete | Savings rules, per rule | Switch the rule; sweep the round-ups with Undo (focus moves to the rule's switch); Delete opens an inline confirm, focus "Keep" | none | none |
+| Add a rule form | Savings rules, after the last rule | Opens the form, focus the rule type; an invalid submit focuses the first named error; Add rule closes it and refocuses "Add a rule" | none | Rule type: Left and right |
 | Vault chevron | per vault, before the hold button | Open or close its drawer | none | none |
 | Hold to break seal | per sealed vault, after the chevron | Open confirm, focus "Break seal" | Cancel confirm | none |
-| Drawer | modal | none | Close, return focus | Tabs: left and right |
+| Toast: Undo, Dismiss | after the footer, before the drawer; reachable only while a toast shows | Undo restores the change; Dismiss closes. A later change removes a toast's Undo | none | none |
+| Drawer | modal | none | Close, return focus | Tabs: Left and right |

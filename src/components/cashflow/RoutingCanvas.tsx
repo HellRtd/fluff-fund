@@ -76,7 +76,14 @@ export function RoutingCanvas() {
   const goals = model.goals.filter((g) => !g.funded).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 
   // Undo for the canvas: the budget as it stood when the page opened.
-  const [startBudget] = useState(() => appStore.getState().data.profile.discretionaryBudgetCents);
+  const [startBudget, setStartBudget] = useState(() => appStore.getState().data.profile.discretionaryBudgetCents);
+  // Reset demo data starts a new baseline: the budget as it stands after the reset.
+  const resetId = useApp((s) => s.ui.resetId);
+  const [baselineReset, setBaselineReset] = useState(resetId);
+  if (baselineReset !== resetId) {
+    setBaselineReset(resetId);
+    setStartBudget(appStore.getState().data.profile.discretionaryBudgetCents);
+  }
 
   // Delta chip: the primary's ETA at drag start.
   const [dragging, setDragging] = useState(false);
