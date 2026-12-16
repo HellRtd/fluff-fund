@@ -103,9 +103,9 @@ the time (a goal's `createdAt`, the seed).
 different dates for the same goal after midnight. A component that fixes `now`
 when it mounts keeps yesterday's date for as long as it stays mounted.
 
-**Model.** Every function in `src/lib` already takes `now`. `useModel()`
-memoizes per component today; the fix moves that memo to one place, keyed by
-`data` and the local date.
+**Model.** Every function in `src/lib` takes `now`. `src/state/clock.ts` holds
+`now()`, `useToday()` and `subscribeTick`; `modelFor` in `src/state/model.ts`
+caches one model per `data` and local date, and `useModel()` reads it.
 
 **Check.** One action triggers at most one `computeModel` run on the live
 data. What-if variants compute their own: the leak analyzer without redirects,
@@ -128,7 +128,8 @@ reaches the same code as fresh seed data. The move from version 1 to version 2
 on 2026-12-11 kept every saved state.
 
 **Model.** `loadState`, `migrateState` and `saveState` in
-`src/lib/storage.ts`, with 7 tests.
+`src/lib/storage.ts`, with 7 tests. `parseBackup` in `src/lib/backup.ts` reads a
+backup file through the same `migrateState`, with 6 tests.
 
 **Backup.** Browser storage can disappear. Safari's tracking prevention deletes
 script-written storage for a site after 7 days of Safari use without a visit to
@@ -169,8 +170,9 @@ created once per element and reacts only to a real change.
 an anti-goal. A loop of updates, such as an observer and a layout effect that
 reset each other, also starves React transitions.
 
-**Model.** The hero's interest ticker in `HeroCard.tsx`: one interval, cleared
-while paused, writing `textContent`.
+**Model.** `LiveFigure` in `src/components/ui/LiveFigure.tsx`: it writes
+`textContent` on the shared tick from `subscribeTick`, which runs one interval
+for every figure, and it unsubscribes while paused.
 
 **Check.** Pause live figures and leave the page for 3 seconds with the
 Performance panel recording. No timer or observer callback runs.
@@ -203,8 +205,9 @@ VoiceOver walk runs before a release.
 **Why.** React removes the whole tree after an uncaught render error, so one bad
 goal record would blank the page.
 
-**Model.** `loadState`'s fallback to the seed is the pattern for data. No error
-boundary exists yet.
+**Model.** `loadState`'s fallback to the seed is the pattern for data.
+`RootBoundary` and `SectionBoundary` in `src/components/ui/` are the pattern for
+the tree.
 
 **Check.** In a development build, throw from one goal card. Only the Purchase
 targets section shows the message.
@@ -256,8 +259,9 @@ commit or doc that makes the claim.
 **Why.** Every gate runs by hand today, and a full `shoot.mjs` run takes over 10
 minutes, so a skipped run goes unnoticed.
 
-**Model.** The 4 gates that passed at `1d7c9de`: 79 of 79 tests, the build, the
-browser script and 28 of 28 contrast pairs.
+**Model.** `.github/workflows/ci.yml`: 132 tests in UTC and Asia/Colombo, the
+build, `check:budget`, `check:contrast`, `check:design` and the browser script's
+quick group, on every push to `main`.
 
 **Check.** The GitHub Actions run for the commit is green.
 
@@ -306,7 +310,43 @@ gains what it needs.
 | A server-state cache (TanStack Query) | No server state | Sync arrives |
 | Framer Motion's `LazyMotion` with `m` components | Converting every `motion.*` element touches most components, and the budget holds without it | First-load JavaScript nears 250 kB gzip |
 
-## Conformance on 2026-12-16
+## Conformance on 2026-12-16, after the fixes
+
+Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan. ✓ follows, ~ partly.
+
+| Principle | Status | Evidence |
+|---|---|---|
+| P1 Money has one source | ~ | Deviation 1 closed. Deviation 10 is open. |
+| P2 One write path | ✓ | The 8 deciding actions call `src/lib/transitions.ts` (11 tests); the 16 earlier store tests pass unchanged |
+| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 132 tests pass in UTC and in Asia/Colombo |
+| P4 Stored data is untrusted | ✓ | Backup and restore run through `migrateState`; download asks for `navigator.storage.persist()` |
+| P5 Motion is presentation only | ✓ | Unchanged |
+| P6 Idle means idle | ~ | The shared tick fires 0 times in 3 s while paused. Deviation 11 is open. |
+| P7 Reachable, announced, reversible | ~ | VoiceOver walk stays with the owner. The new footer controls are in the keyboard map and the browser walk |
+| P8 Failure has a designed screen | ✓ | `RootBoundary` and one `SectionBoundary` per section, 4 tests |
+| P9 First load has a budget | ✓ | 236.3 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
+| P10 Nothing leaves the browser | ✓ | 0 requests after load in both themes; a backup is a local download |
+| P11 Measured and gated | ✓ | `.github/workflows/ci.yml` runs on GitHub; all 5 runs from `f08c6b6` to `a86fa8e` passed, in about 4 minutes each |
+
+**Deviations** (open):
+
+10. Components still compute shown amounts. `PacingCard.tsx` subtracts spend
+    from pace (lines 83 and 118). `GoalCard.tsx` subtracts the allocation from
+    the rate (line 157). `LeakAnalyzer.tsx` sums the redirected items (lines 45
+    and 46). `HeroCard`, `UnassignedPill`, `AllocateTab`, `NewGoalForm` and
+    `SurplusSplit` clamp the leftover or surplus with `Math.max(0, …)`. The
+    re-check before the plan found only deviation 1. Fix: one function per
+    figure in `src/lib`, with a test. P1's search also finds control and chart
+    arithmetic (slider steps, canvas stroke widths, chart scale); whether P1
+    covers it is the owner's call.
+11. GSAP ScrollTrigger runs its own 250 ms interval. Each fire requests a frame
+    that updates every trigger, so the page does work 4 times a second while
+    idle, paused or not (12 fires in 3 s). In GSAP 3.15.1,
+    `ScrollTrigger.config({ syncInterval })` can slow the interval but not stop
+    it. Fix: raise `syncInterval`, then check that the scroll scrubs still follow
+    programmatic scrolls.
+
+## Conformance on 2026-12-16, before the fixes
 
 Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
 
@@ -324,32 +364,36 @@ Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
 | P10 Nothing leaves the browser | ✓ | No request found in `src` |
 | P11 Measured and gated | ✗ | Deviation 9 |
 
-**Deviations** (recorded, still open):
+**Deviations** (all 9 closed, each with its commit):
 
 1. `HeroCard.tsx` sums interest across vaults itself (line 25), and the hero and
-   each vault have separate `InterestTicker` implementations.
+   each vault have separate `InterestTicker` implementations. Closed in `3c93e71`:
+   `totalInterestThisMonthCents` in `finance.ts`, and both tickers render `LiveFigure`.
 2. 8 actions decide inside `store.ts`: `setPrimary`, `deleteGoal`,
    `markPurchased`, `toggleRedirect`, `addGoal`, `assignUnassigned`,
-   `rebalance` and `addRule`.
+   `rebalance` and `addRule`. Closed in `7aa6eab`: `src/lib/transitions.ts`.
 3. 10 component files call `useModel()`, and each call runs `computeModel` on
-   every change. 4 more component calls run `computeModel` directly.
+   every change. 4 more component calls run `computeModel` directly. Closed in
+   `5f9ff77`: `modelFor` in `src/state/model.ts`.
 4. 18 clock reads sit in 9 component files and the store. `LeakAnalyzer.tsx`
    fixes `now` when it mounts (line 24), so its pending round-ups and days-faster
    figures keep the old date, and the old month, while the page stays open.
-5. No backup and restore, and no `navigator.storage.persist()` request.
+   Closed in `5f9ff77`: `src/state/clock.ts` with `useToday()`.
+5. No backup and restore, and no `navigator.storage.persist()` request. Closed
+   in `a86fa8e`: `src/lib/backup.ts` and the footer's `BackupControls`.
 6. The vault `InterestTicker` keeps its interval running while paused and only
    skips the write. Five 1 second timers (the hero and 4 vaults) keep running
-   while the tab is hidden.
-7. No error boundary anywhere in the tree.
+   while the tab is hidden. Closed in `3c93e71`: one shared tick in
+   `src/state/clock.ts`, unsubscribed while paused and stopped while hidden.
+7. No error boundary anywhere in the tree. Closed in `624e161`.
 8. One 717 kB chunk holds the libraries and the app, so any app change makes
-   visitors download all of it again. The build warns.
-9. No CI. Every gate runs by hand.
+   visitors download all of it again. The build warns. Closed in `4c9d29d`:
+   libraries in 4 cached chunks and `npm run check:budget`.
+9. No CI. Every gate runs by hand. Closed in `f08c6b6`: `.github/workflows/ci.yml`.
 
-Re-checked on 2026-12-16; see
-`docs/superpowers/plans/2026-12-16-architecture-conformance.md`.
-
-**Suggested order:** 7 (protects every screen, smallest change), 3 and 4
-(correctness after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
+`docs/superpowers/plans/2026-12-16-architecture-conformance.md` fixed them in
+this order: 7 (protects every screen, smallest change), 3 and 4 (correctness
+after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
 
 ## Checklist: adding a figure, an action, a field, a timer or a dependency
 

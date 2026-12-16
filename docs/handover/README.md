@@ -1,10 +1,10 @@
 # Fluff Fund solution document
 
-Written 15 Dec 2026 at commit `1d7c9de`. A styled version of this document is [`index.html`](index.html) in this folder.
+Written 15 Dec 2026 at commit `1d7c9de`, and updated 16 Dec 2026 at `a86fa8e` after the architecture conformance fixes. A styled version of this document is [`index.html`](index.html) in this folder.
 
 ## Overview
 
-Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the last commit at handover is `1d7c9de`.
+Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `a86fa8e`.
 
 The app is a showcase piece built to Awwwards Site of the Day craft standards. It runs on believable seed data with no setup. Income, fixed costs and the spending ledger are sample data the user cannot edit.
 
@@ -33,15 +33,17 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite development server on port 5173 |
-| `npm test` | Vitest unit tests, 14 files, 79 tests |
+| `npm test` | Vitest unit tests, 24 files, 132 tests |
 | `npm run build` | `tsc --noEmit`, then `vite build` into `dist/` |
 | `npm run preview` | Serves `dist/` on http://localhost:4173 |
-| `node scripts/shoot.mjs <outDir>` | Browser checks against the preview server (needs Playwright) |
-| `node scripts/contrast.mjs` | Contrast table for every colour pair in `src/index.css` |
+| `npm run check:browser -- <outDir>` | `scripts/shoot.mjs`: browser checks against the preview server (Playwright 1.63.0) |
+| `npm run check:contrast` | Contrast table for every colour pair in `src/index.css` |
+| `npm run check:design` | Tokens, type scale, radii and icon strokes against the design system |
+| `npm run check:budget` | First-load JavaScript under 250 kB gzip and no file over 500 kB; run after the build |
 
-`shoot.mjs` takes over 10 minutes for a full run. Set `SHOOT_FINAL=1`, `SHOOT_T11=1` or `SHOOT_T12=1` to run one group of checks.
+`shoot.mjs` takes about 15 minutes for a full run. `SHOOT_QUICK=1` runs the 3 minute group CI uses. `SHOOT_FINAL=1`, `SHOOT_T11=1` or `SHOOT_T12=1` run one older group.
 
-The build prints a chunk size warning at 717 kB. The build still succeeds.
+The build splits react, motion, gsap and scroll into their own files, so an app release leaves those cached. First load is 236.3 kB gzip, and the build prints no warning.
 
 ## Architecture
 
@@ -54,12 +56,13 @@ The finance engine never imports React, so every money rule is testable in Node.
 | Folder | Role |
 | --- | --- |
 | `src/components/` | UI, one folder per page area: header, hero, overview, goals, drawer, cashflow, vaults, ui, effects |
-| `src/state/` | zustand store, actions, toasts, announcements, `useModel()` |
-| `src/lib/` | Pure money, date, projection, routing, tradeoff, pacing, rules, validation and storage functions, with tests beside them |
+| `src/state/` | zustand store, actions, toasts, announcements; `clock.ts` (the one clock, `useToday()`, the shared 1 s tick); `model.ts` (one model per data and local day, read by `useModel()`) |
+| `src/lib/` | Pure money, date, projection, routing, tradeoff, pacing, rules, validation, storage and backup functions, and `transitions.ts` (the store's deciding actions), with tests beside them |
 | `src/motion/` | GSAP setup, intro, opening timeline, scroll moments, Locomotive provider, Framer springs |
 | `src/hooks/` | `useActiveSection`, `useFocusTrap`, `useTheme` |
 | `src/index.css` | Theme tokens, Tailwind import, keyframes |
-| `scripts/` | `shoot.mjs` browser checks, `contrast.mjs` contrast table |
+| `scripts/` | `shoot.mjs` browser checks, `contrast.mjs` contrast table, `check-design.mjs` design check, `bundle-budget.mjs` first-load budget |
+| `.github/workflows/ci.yml` | CI on every push and pull request to `main` |
 
 Runtime libraries: react, react-dom, zustand, framer-motion, gsap with @gsap/react, locomotive-scroll, lucide-react at stroke 1.5, and Fontsource fonts. There is no backend, router or chart library.
 
@@ -120,6 +123,7 @@ Saving and loading run through `src/lib/storage.ts`.
 2. `loadState` parses the key and validates every field of version 2.
 3. A valid version 1 state migrates: the discretionary budget copies the impulse average, `autoSweep` is false, and the 2 seed rules are added.
 4. Anything invalid or unreadable falls back to a fresh seed. A full or blocked store is ignored, and the session keeps working unsaved.
+5. "Download backup" in the footer saves the state as `fluff-fund-backup-YYYY-MM-DD.json` and asks for persistent storage. "Restore backup" reads a file through `parseBackup` in `src/lib/backup.ts`, which runs the same `migrateState` checks, and shows a toast with Undo. A file over 1 MB or of the wrong shape changes nothing.
 
 | Seed goal | Target | Saved | Monthly allocation | Vault |
 | --- | --- | --- | --- | --- |
@@ -156,7 +160,7 @@ The page runs top to bottom as header, Overview, Purchase targets, Cashflow, Vau
 | Vaults | `vaults/VaultWall`, `VaultBox`, `InterestTicker`, `SlideToRelease` | Four vaults with live interest. A sealed vault needs a full slide, or a tap or Enter then a confirm, to break its seal |
 | Shared UI | `ui/Announcer`, `Toasts`, `SkipLink`, `Card`, `SectionHeader`, `effects/NoiseOverlay` | Screen reader announcements, Undo toasts, film grain, pointer spotlight on card borders |
 
-Every money change goes through `src/state/store.ts`, a zustand store. Actions that move money (quick-fund, redirect, skip rule, round-up sweep) add a toast with Undo. Any later change removes Undo from older toasts, so Undo never reverses a newer change.
+Every money change goes through `src/state/store.ts`, a zustand store. Each action that decides something calls a pure function in `src/lib/transitions.ts`, then commits the result. Actions that move money (quick-fund, redirect, skip rule, round-up sweep) add a toast with Undo. Any later change removes Undo from older toasts, so Undo never reverses a newer change.
 
 ## Theming and motion
 
@@ -207,34 +211,45 @@ One check is still manual: a VoiceOver walk on macOS and iOS. It cannot run in t
 
 ## Testing and quality gates
 
-Four gates passed at `1d7c9de`: 79 of 79 unit tests, the production build, the browser check script, and the contrast script. Run `npm test` and `npm run build` before every commit.
+Seven gates passed at `a86fa8e`: 132 of 132 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.3 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
 
 | Test file | Tests | Covers |
 | --- | --- | --- |
-| `src/state/store.test.ts` | 16 | Store actions, Undo scope, reset, rule triggers |
-| `src/lib/finance.test.ts` | 11 | Surplus, rates, ETAs, quick-fund draws, funded rules |
+| `src/state/store.test.ts` | 17 | Store actions, Undo scope, reset, rule triggers, backup restore |
+| `src/lib/finance.test.ts` | 12 | Surplus, rates, ETAs, quick-fund draws, funded rules, total interest |
+| `src/lib/transitions.test.ts` | 11 | Primary goal, delete, purchase, redirect trim, goal and rule limits, allocation moves |
+| `scripts/check-design.test.mjs` | 8 | Design check: tokens, type scale, radii, alpha, raw colours, icon stroke |
+| `src/components/vaults/SlideToRelease.test.tsx` | 7 | Slide threshold, spring back, tap and keyboard confirm |
 | `src/lib/rules.test.ts` | 7 | Rule matching, round-ups, pending amounts |
 | `src/lib/storage.test.ts` | 7 | Load, save, version 1 migration, corrupt data |
+| `src/lib/backup.test.ts` | 6 | Round trip, version 1, newer version, wrong shape, 1 MB limit, file name |
 | `src/lib/router.test.ts` | 6 | Splits, discretionary range, budget clamp |
 | `src/lib/money.test.ts` | 5 | LKR formatting, signs and compact labels |
 | `src/lib/projection.test.ts` | 5 | Projection series and horizon |
 | `src/lib/tradeoff.test.ts` | 5 | Donor choice and pull amount |
+| `scripts/bundle-budget.test.mjs` | 4 | First-load file list, gzip total and chunk limits |
+| `src/components/ui/boundaries.test.tsx` | 4 | Section fallback, sibling stays usable, section name logged, root fallback reset |
+| `src/components/ui/LiveFigure.test.tsx` | 4 | One shared interval, stops while paused and hidden |
+| `src/state/clock.test.ts` | 4 | Day key, one date per day, midnight change, one shared tick |
 | `src/lib/dates.test.ts` | 3 | Day-first dates |
 | `src/lib/intro.test.ts` | 3 | When the intro plays, chart marker timing |
 | `src/lib/layout.test.ts` | 3 | Card spans in the goal grid |
 | `src/lib/pacing.test.ts` | 3 | Pace, over pace, rollover |
 | `src/lib/validation.test.ts` | 3 | New goal form rules, rupee text parsing |
 | `src/lib/theme.test.ts` | 2 | Theme choice and storage |
+| `src/state/model.test.ts` | 2 | One model per data and local day |
+| `src/state/clock.dom.test.ts` | 1 | Day change after the tab was hidden |
 
 `scripts/shoot.mjs` drives Chromium through Playwright against `npm run preview` and exits 1 on any failure.
 
-- Screenshots in both themes at 320, 390, 768 and 1440 px.
+- Screenshots in both themes at 320, 390, 768, 1024 and 1440 px.
 - Horizontal overflow and clipped text checks, also at 400% zoom.
 - axe-core with the WCAG 2.2 AA rule sets in both themes.
 - A walk through the README keyboard map.
-- Feature checks for each task: routing canvas, tradeoff, pacing, rules, Undo, focus after removal.
+- No network request after load, and a backup download, rejected file and restore.
+- Feature checks for each task: routing canvas, tradeoff, pacing, rules, Undo, focus after removal, slide to release.
 
-UI components have no unit tests. The browser script covers them.
+Three component test files run in happy-dom. The browser script covers the other components.
 
 ## Decisions log
 
@@ -261,12 +276,14 @@ The full ruling list, with costs if wrong, is in the build ledger. That ledger s
 
 ## Known issues and next steps
 
-No known defects are open at `1d7c9de`. Five items remain for the next owner.
+No known defects are open at `a86fa8e`. Two architecture deviations and five other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
 
 | Item | Detail | Suggested action |
 | --- | --- | --- |
 | VoiceOver walk | The screen reader pass on macOS and iOS could not run in the Linux build container | Walk the README keyboard map with VoiceOver in Safari |
-| Bundle size | The main JavaScript chunk is 717 kB, above Vite's 500 kB warning | Lazy-load GSAP plugins, the vaults section and the drawer with `import()` |
+| Figures computed in components (architecture deviation 10) | PacingCard, GoalCard and LeakAnalyzer compute shown amounts, and 5 components clamp the leftover with `Math.max(0, …)` | Move each into `src/lib` with a test |
+| ScrollTrigger's 250 ms interval (architecture deviation 11) | GSAP updates every trigger 4 times a second while the page is idle, paused or not | Raise `ScrollTrigger.config({ syncInterval })` and recheck the scroll scrubs |
+| Restyle not in the code | The design-system and canvas artifacts show a 16 Dec restyle (Fraunces and Manrope, accent fill `#fb502a`) that `src/index.css` does not hold | Port it, or mark the artifacts as a proposal |
 | Stale branch | `wip/task-3` remains on GitHub; deleting it from the build session was refused | Delete it on GitHub |
 | Empty rollover with seed data | The seed overspends by Rs 30,805 on 10 Dec, so the dashed rollover segment shows nothing | Expected; spending under pace shows it |
 | No deployment | The app runs only from a local build | Host `dist/` on GitHub Pages, Vercel or Netlify |
@@ -280,18 +297,30 @@ Every design decision traces back to two specs and one plan in `docs/`.
 | Path | Contents |
 | --- | --- |
 | `README.md` | Features, commands, data notes, full keyboard map |
+| `docs/architecture.md` | The 11 principles, each with its check, and the conformance record |
+| `docs/superpowers/plans/2026-12-16-architecture-conformance.md` | The plan that closed deviations 1 to 9 |
+| `docs/design-system/` | Tokens, type scale, components and the rules `check:design` enforces |
 | `docs/superpowers/specs/2026-12-10-fluff-fund-design.md` | Base design spec: intent, money model, modules, motion, accessibility |
 | `docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md` | Spec section 11: data model v2, routing canvas, tradeoff, pacing, savings rules |
 | `docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-request.md` | Owner's upgrade request, verbatim, with decisions |
 | `docs/superpowers/plans/2026-12-10-fluff-fund.md` | Implementation plan, Tasks 1 to 12 with exact tests and values |
 | `docs/design/accessibility-audit.md` | WCAG audit of the design, contrast table, screen reader notes |
 | `docs/design/canvas-main.dc.html`, `canvas-light.dc.html` | Visual design comps, dark and light |
-| `scripts/shoot.mjs`, `scripts/contrast.mjs` | Browser checks and contrast table |
+| `scripts/shoot.mjs`, `scripts/contrast.mjs`, `scripts/bundle-budget.mjs`, `scripts/check-design.mjs` | Browser checks, contrast table, first-load budget, design check |
+| `.github/workflows/ci.yml` | CI: unit tests in two time zones, build, budget, contrast, design, quick browser group |
 
 The build ran in 13 steps, one feature commit each, most followed by a fix commit from review.
 
 | Date | Commit | Change |
 | --- | --- | --- |
+| 16 Dec 2026 | `a86fa8e` | Backup and restore as a JSON file (conformance Task 8) |
+| 16 Dec 2026 | `3c93e71` | One shared tick for live figures (conformance Task 7) |
+| 16 Dec 2026 | `7aa6eab` | Store decisions moved into pure transitions (conformance Task 6) |
+| 16 Dec 2026 | `4c9d29d` | Libraries in cached chunks, first-load budget (conformance Task 5) |
+| 16 Dec 2026 | `f08c6b6` | CI on GitHub and the quick browser group (conformance Task 4) |
+| 16 Dec 2026 | `5f9ff77` | One clock and one model per change (conformance Task 3) |
+| 16 Dec 2026 | `733f4ab` | Slide to release replaces the wax seal |
+| 16 Dec 2026 | `624e161` | Error boundaries per section and at the root (conformance Task 2) |
 | 11 Dec 2026 | `1d7c9de` | Final review fixes: Undo scope, rollover in the curve, focus after removals |
 | 11 Dec 2026 | `dfde97c` | Savings micro-rules (Task 12) |
 | 10 Dec 2026 | `5537cf9` | Tradeoff rebalancer and rollover pacing (Task 11) |
