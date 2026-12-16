@@ -6,6 +6,7 @@ import {
   daysFaster,
   deriveShortName,
   interestThisMonthCents,
+  totalInterestThisMonthCents,
   planDeposit,
   trimAllocations,
 } from './finance';
@@ -78,4 +79,12 @@ describe('finance engine', () => {
     expect(deriveShortName('Fellow Ode Brew Kit')).toBe('Fellow Ode');
     expect(deriveShortName('Extraordinarily Longword')).toBe('Extraordinaril');
   });
+});
+
+test('totalInterestThisMonthCents sums each vault', () => {
+  const at = new Date(2026, 11, 10, 12);
+  const totals = computeModel(s, at).vaultTotals;
+  const sum = s.vaults.reduce((acc, v) => acc + interestThisMonthCents(totals[v.id]!, v.apyBps, at), 0);
+  expect(sum).toBeGreaterThan(0);
+  expect(totalInterestThisMonthCents(s.vaults, totals, at)).toBe(sum);
 });

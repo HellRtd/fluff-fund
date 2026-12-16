@@ -1,43 +1,22 @@
 import { Pause, Play } from 'lucide-react';
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { formatDate } from '../../lib/dates';
-import { interestThisMonthCents } from '../../lib/finance';
+import { totalInterestThisMonthCents } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import { gsap, MOTION_OK, useGSAP } from '../../motion/gsap';
 import { useApp, useModel } from '../../state/store';
-import { now } from '../../state/clock';
 import { UnassignedPill } from '../header/UnassignedPill';
 import { Card } from '../ui/Card';
+import { LiveFigure } from '../ui/LiveFigure';
 import { Odometer } from '../ui/Odometer';
 import { VelocityChart } from './VelocityChart';
 
 const RS_PREFIX = /^Rs /;
 
-/** Interest ticks once a second into the DOM node directly; React never re-renders for it. */
-function InterestTicker() {
-  const node = useRef<HTMLSpanElement>(null);
-  const vaults = useApp((s) => s.data.vaults);
-  const paused = useApp((s) => s.ui.livePaused);
-  const { vaultTotals } = useModel();
-
-  useEffect(() => {
-    const write = () => {
-      const at = now();
-      const cents = vaults.reduce((sum, v) => sum + interestThisMonthCents(vaultTotals[v.id] ?? 0, v.apyBps, at), 0);
-      if (node.current) node.current.textContent = formatMoney(cents, { decimals: 6, sign: true });
-    };
-    write();
-    if (paused) return;
-    const timer = setInterval(write, 1000);
-    return () => clearInterval(timer);
-  }, [vaults, vaultTotals, paused]);
-
-  return <span ref={node} className="font-mono text-[15px] text-growth tnum" />;
-}
-
 /** `children` render after the card, inside the Overview section: the rows under the hero. */
 export function HeroCard({ children }: { children?: ReactNode }) {
   const model = useModel();
+  const vaults = useApp((s) => s.data.vaults);
   const paused = useApp((s) => s.ui.livePaused);
   const setLivePaused = useApp((s) => s.setLivePaused);
   const section = useRef<HTMLElement>(null);
@@ -53,6 +32,8 @@ export function HeroCard({ children }: { children?: ReactNode }) {
   );
   const fundedCount = model.goals.filter((g) => g.funded).length;
   const total = formatMoney(model.totalSavedCents);
+  const { vaultTotals } = model;
+  const readInterest = useCallback((at: Date) => totalInterestThisMonthCents(vaults, vaultTotals, at), [vaults, vaultTotals]);
 
   useGSAP(
     () => {
@@ -138,7 +119,7 @@ export function HeroCard({ children }: { children?: ReactNode }) {
           <div className="border-t border-fg/8 pt-[18px] md:border-t-0 md:border-l md:pl-5">
             <p className="m-0 text-xs text-muted">Interest this month</p>
             <div className="mt-0.5 flex flex-wrap items-center justify-between gap-3">
-              <InterestTicker />
+              <LiveFigure read={readInterest} decimals={6} sign className="font-mono text-[15px] text-growth tnum" />
               <button
                 type="button"
                 onClick={() => setLivePaused(!paused)}

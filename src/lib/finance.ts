@@ -183,6 +183,11 @@ export function interestThisMonthCents(totalCents: Cents, apyBps: number, now: D
   return (totalCents * (apyBps / 10000) * seconds) / (365 * 86400);
 }
 
+/** Interest earned this month across every vault, from each vault's total and rate. */
+export function totalInterestThisMonthCents(vaults: readonly Vault[], totals: Record<string, Cents>, now: Date): number {
+  return vaults.reduce((sum, v) => sum + interestThisMonthCents(totals[v.id] ?? 0, v.apyBps, now), 0);
+}
+
 export function deriveShortName(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).join(' ').slice(0, 14).trim();
 }
