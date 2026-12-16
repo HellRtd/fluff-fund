@@ -51,6 +51,8 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
   const springBack = () => animate(x, 0, reduce ? { duration: 0.15, ease: 'easeOut' } : springs.snappy);
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    // A touch drag sends no click, so a flag left by the last drag must not eat this press.
+    swallowClick.current = false;
     if ((e.pointerType === 'mouse' && e.button !== 0) || !knob.current?.contains(e.target as Node)) return;
     travel.current = Math.max(0, e.currentTarget.getBoundingClientRect().width - KNOB_PX - INSET_PX * 2);
     drag.current = { startX: e.clientX, from: x.get(), moved: false };
@@ -127,6 +129,9 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onKeyDown={() => {
+        swallowClick.current = false; // Enter and Space click from the keyboard, never after a drag.
+      }}
       onClick={() => {
         if (swallowClick.current) {
           swallowClick.current = false;
@@ -146,6 +151,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
       </motion.span>
       {/* The wrapper is the scroll moment's GSAP handle; Framer Motion moves only the knob inside it (P5). */}
       <span data-anim="seal" className="absolute top-1 left-1 size-11">
+        {/* The accent rim keeps the knob 3:1 or more against the plate in both themes (WCAG 1.4.11) and survives forced colours. */}
         <motion.span
           ref={knob}
           data-knob
@@ -153,7 +159,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
           animate={{ scale: 1 }}
           transition={springs.bouncy}
           style={{ x }}
-          className="grid size-11 cursor-grab touch-none place-items-center rounded-full bg-accent-fill text-on-accent active:cursor-grabbing forced-colors:border"
+          className="grid size-11 cursor-grab touch-none place-items-center rounded-full border border-accent bg-accent-fill text-on-accent active:cursor-grabbing"
         >
           <Lock size={16} strokeWidth={1.5} aria-hidden="true" />
         </motion.span>

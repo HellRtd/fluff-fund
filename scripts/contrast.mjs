@@ -17,11 +17,11 @@ function block(selector) {
 const dark = block(':root');
 const light = { ...dark, ...block('[data-theme="light"]') };
 
-/** `#RRGGBB` or `rgb(r g b / a)` to [r, g, b, a]. */
+/** `#RRGGBB`, `rgb(r g b / a)` or the browser's `rgb(r, g, b)` / `rgba(r, g, b, a)` to [r, g, b, a]. */
 function parse(value) {
   const hex = value.match(/^#([0-9a-f]{6})$/i);
   if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)).concat(1);
-  const rgb = value.match(/^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)(?:\s*\/\s*([\d.]+))?\s*\)$/);
+  const rgb = value.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[/,]\s*([\d.]+))?\s*\)$/);
   if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), rgb[4] === undefined ? 1 : Number(rgb[4])];
   throw new Error(`cannot parse colour "${value}"`);
 }
@@ -35,6 +35,9 @@ const ratio = (a, b) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
+
+/** Contrast ratio of two opaque CSS colours, as getComputedStyle prints them. */
+export const contrastRatio = (a, b) => ratio(parse(a), parse(b));
 
 export function contrastRows() {
   const rows = [];
@@ -61,6 +64,7 @@ export function contrastRows() {
     add('Progress fill vs empty track', solid('accent'), fgOn(0.1, surface), 3);
     add('Control border on card', solid('control'), surface, 3);
     add('Control border on canvas', solid('control'), canvas, 3);
+    add('Slide knob rim on its track', solid('accent'), solid('plate'), 3);
   }
   return rows;
 }

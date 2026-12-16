@@ -29,9 +29,13 @@ export function today(): Date {
   return cached.at;
 }
 
+/** Day checks the shared tick also runs, for a laptop that wakes on a new day with the tab in front. */
+const dayChecks = new Set<() => void>();
+
 /**
- * Calls `onChange` when the local day changes: by a timer 1 s after each local midnight, and on returning to the
- * tab or window, which covers a laptop that slept through midnight.
+ * Calls `onChange` when the local day changes: by a timer 1 s after each local midnight, on returning to the
+ * tab or window, and on the shared 1 s tick while it runs. A sleeping laptop can hold the midnight timer back,
+ * and waking with the tab in front fires no event.
  */
 export function subscribeDay(onChange: () => void): () => void {
   let last = localDayKey(now());
@@ -51,6 +55,7 @@ export function subscribeDay(onChange: () => void): () => void {
     }, midnight.getTime() - at.getTime() + 1000);
   };
   arm();
+  dayChecks.add(check);
   const hasDom = typeof document !== 'undefined';
   if (hasDom) {
     document.addEventListener('visibilitychange', check);
@@ -58,6 +63,7 @@ export function subscribeDay(onChange: () => void): () => void {
   }
   return () => {
     clearTimeout(timer);
+    dayChecks.delete(check);
     if (hasDom) {
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
@@ -77,6 +83,7 @@ let watchingVisibility = false;
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 function tick() {
+  for (const check of [...dayChecks]) check();
   const at = now();
   for (const onTick of [...tickers]) onTick(at);
 }

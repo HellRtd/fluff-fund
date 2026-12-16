@@ -15,7 +15,7 @@ import {
 import type { Cents } from './money';
 import { MAX_RULES, validateRule, type NewRuleInput } from './rules';
 import { tradeoffDonors } from './tradeoff';
-import type { AppState, Goal, NewGoalInput } from './types';
+import type { AppState, Goal, Model, NewGoalInput } from './types';
 
 const isFunded = (g: Goal) => g.savedCents >= g.targetCents;
 
@@ -115,11 +115,19 @@ export function createGoal(state: AppState, input: NewGoalInput, now: Date): { s
   return { state: next, id };
 }
 
-/** Adds the exact positive leftover to an unfunded goal's allocation, off the Rs 1,000 grid. */
-export function assignUnassignedTo(state: AppState, goalId: string, now: Date): { state: AppState; cents: Cents } | null {
+/**
+ * Adds the exact positive leftover to an unfunded goal's allocation, off the Rs 1,000 grid. The store passes the
+ * model the page already shows, so the leftover assigned is the one on screen and no second model runs (P3).
+ */
+export function assignUnassignedTo(
+  state: AppState,
+  goalId: string,
+  now: Date,
+  model: Model = computeModel(state, now),
+): { state: AppState; cents: Cents } | null {
   const goal = state.goals.find((g) => g.id === goalId);
   if (!goal || isFunded(goal)) return null;
-  const cents = Math.max(0, computeModel(state, now).leftoverCents);
+  const cents = Math.max(0, model.leftoverCents);
   if (cents <= 0) return null;
   return {
     state: { ...state, goals: state.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: g.allocationCents + cents } : g)) },

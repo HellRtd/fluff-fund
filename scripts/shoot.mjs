@@ -18,7 +18,7 @@ import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { checkContrast } from './contrast.mjs';
+import { checkContrast, contrastRatio } from './contrast.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -316,6 +316,15 @@ async function vaultPass(browser, theme) {
   );
   await page.emulateMedia({ forcedColors: 'none' });
   if (edges.join() !== '1px,1px') fail(`slide control in forced colours: borders ${edges.join()}`);
+  // The knob's edge stands out from its track at 3:1 or more (WCAG 1.4.11), in both themes.
+  const [knobEdge, trackFill] = await tb.evaluate((card) => {
+    const k = getComputedStyle(card.querySelector('[data-knob]'));
+    const edge = parseFloat(k.borderTopWidth) > 0 ? k.borderTopColor : k.backgroundColor;
+    return [edge, getComputedStyle(card.querySelector('button[data-release]')).backgroundColor];
+  });
+  const knobRatio = contrastRatio(knobEdge, trackFill);
+  console.log(`  slide knob edge ${knobEdge} on track ${trackFill}: ${knobRatio.toFixed(1)}:1`);
+  if (knobRatio < 3) fail(`slide knob edge is ${knobRatio.toFixed(1)}:1 on its track, under 3:1`);
   await runAxe(page, `${theme} 1440 vaults`);
 
   // Pause live figures: the ticker stops.

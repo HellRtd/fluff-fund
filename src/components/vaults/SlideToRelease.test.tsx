@@ -96,3 +96,26 @@ test('Escape closes the confirm and returns focus to the slide control', () => {
   expect(confirmGroup()).toBeNull();
   expect(document.activeElement).toBe(control());
 });
+
+test('a short touch slide sends no click, and the next tap or Enter still opens the confirm', () => {
+  draw();
+  const touch = (el: Element, type: string, clientX: number) =>
+    act(() => {
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 2, pointerType: 'touch' }));
+    });
+  touch(knob(), 'pointerdown', 10);
+  touch(control(), 'pointermove', 60);
+  touch(control(), 'pointerup', 60); // A touch drag fires no click.
+  touch(knob(), 'pointerdown', 10);
+  touch(control(), 'pointerup', 10);
+  click(control());
+  expect(confirmGroup()).not.toBeNull();
+  act(() => (container.querySelector('button') as HTMLButtonElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  touch(knob(), 'pointerdown', 10);
+  touch(control(), 'pointermove', 60);
+  touch(control(), 'pointerup', 60);
+  act(() => control().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  click(control()); // Enter on a button fires click.
+  expect(confirmGroup()).not.toBeNull();
+  expect(done).not.toHaveBeenCalled();
+});

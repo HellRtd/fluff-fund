@@ -102,8 +102,8 @@ The scale has 15 styles in three groups: Display (72, 64, 52, 44, 34, 26, 22 px)
 - Outcomes are announced through the store's `announce()` in a polite live region.
 - WCAG 2.2 AA in both themes: contrast above, 44 px targets, reflow at 320 px, full keyboard paths. `scripts/shoot.mjs` checks these with axe.
 - Anything dragged also works with single taps and the keyboard (WCAG 2.5.7). A sealed vault breaks with a full slide of its knob, or with a tap, Enter or Space and then a confirm.
-- In Windows high contrast mode the slide track and knob gain a 1 px border, since fills are removed.
-- The slide knob is `accent-fill` on `plate`: 7.4:1 dark, 2.4:1 light. Its lock glyph in `on-accent` identifies it in light. The 16 Dec 2026 restyle in the design-system artifact raises the light pair to 3.0:1.
+- In Windows high contrast mode the slide track gains a 1 px border and the knob keeps its rim, since fills are removed.
+- The slide knob is `accent-fill` with a 1 px `accent` rim on `plate`. The rim is 7.4:1 dark and 5.1:1 light, so the knob's edge clears 3:1 (WCAG 1.4.11) in both themes. `check:contrast` and the browser script check the pair.
 
 ## Recorded deviations
 

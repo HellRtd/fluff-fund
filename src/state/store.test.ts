@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as finance from '../lib/finance';
 import { applyFundedRules, computeModel } from '../lib/finance';
 import { withBudgetInLimit } from '../lib/router';
 import { formatMoney } from '../lib/money';
 import { createSeedState } from '../lib/seed';
 import { createAppStore } from './store';
+import { today } from './clock';
+import { modelFor } from './model';
 
 const now = new Date(2026, 11, 10, 12);
 let st: ReturnType<typeof createAppStore>;
@@ -139,6 +142,34 @@ describe('app store', () => {
     expect(t.text).toBe('Backup restored.');
     st.getState().undoToast(t.id);
     expect(st.getState().data).toEqual(before);
+  });
+  test('a restore and its Undo each start a new canvas baseline; other Undos do not', () => {
+    const id0 = st.getState().ui.resetId;
+    st.getState().quickFund('leica', 500_000);
+    st.getState().undoToast(st.getState().toasts.at(-1)!.id);
+    expect(st.getState().ui.resetId).toBe(id0);
+    st.getState().restoreBackup({ ...createSeedState(now), profile: { ...createSeedState(now).profile, discretionaryBudgetCents: 5_000_000 } });
+    expect(st.getState().ui.resetId).toBe(id0 + 1);
+    st.getState().undoToast(st.getState().toasts.at(-1)!.id);
+    expect(st.getState().ui.resetId).toBe(id0 + 2);
+  });
+  describe('one computeModel run on the live data per action (P3)', () => {
+    afterEach(() => vi.restoreAllMocks());
+    // The page already holds the model for the current data; after the action it reads the new one.
+    const runs = (action: () => void) => {
+      modelFor(st.getState().data, today());
+      const spy = vi.spyOn(finance, 'computeModel');
+      action();
+      modelFor(st.getState().data, today());
+      return spy.mock.calls.length;
+    };
+    test('rebalance', () => {
+      st.getState().setAllocation('leica', 7000000);
+      expect(runs(() => st.getState().rebalance('leica', 'reserve', 2500000))).toBe(1);
+    });
+    test('assignUnassigned', () => {
+      expect(runs(() => st.getState().assignUnassigned('tokyo'))).toBe(1);
+    });
   });
   test('setAutoSweep persists the flag', () => {
     st.getState().setAutoSweep(true);

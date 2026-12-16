@@ -1,6 +1,6 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { applyDeposit, applyFundedRules, clampAllocation, computeModel, planDeposit } from '../lib/finance';
+import { applyDeposit, applyFundedRules, clampAllocation, planDeposit } from '../lib/finance';
 import { formatDate } from '../lib/dates';
 import { formatMoney, type Cents } from '../lib/money';
 import { planTrigger, type NewRuleInput } from '../lib/rules';
@@ -16,7 +16,7 @@ import {
   toggleRedirectItem,
 } from '../lib/transitions';
 import { createSeedState } from '../lib/seed';
-import { now, useToday } from './clock';
+import { now, today, useToday } from './clock';
 import { modelFor } from './model';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Model, NewGoalInput } from '../lib/types';
@@ -36,6 +36,8 @@ export interface Toast {
   id: string;
   text: string;
   undo?: AppState;
+  /** Undo replaces the whole data set, so views that keep a baseline start a new one. */
+  rebase?: boolean;
 }
 
 export interface AppStore {
@@ -170,7 +172,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
 
       assignUnassigned(goalId) {
         const d = get().data;
-        const result = assignUnassignedTo(d, goalId, now());
+        const result = assignUnassignedTo(d, goalId, today(), modelFor(d, today()));
         if (!result) return;
         const goal = d.goals.find((g) => g.id === goalId)!;
         commitAndAnnounce(result.state, () => `${formatMoney(result.cents)} a month assigned to ${goal.shortName}.`);
@@ -183,7 +185,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         const goal = d.goals.find((g) => g.id === goalId)!;
         const donor = d.goals.find((g) => g.id === donorId)!;
         commitAndAnnounce(moved, (next) => {
-          const eta = computeModel(next, now()).goals.find((g) => g.goal.id === goalId)?.etaDate;
+          const eta = modelFor(next, today()).goals.find((g) => g.goal.id === goalId)?.etaDate;
           const when = eta ? `now ${formatDate(eta)}` : 'has no date yet';
           return `Moved ${formatMoney(pullCents)} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`;
         });
@@ -287,6 +289,11 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
 
       restoreBackup(state) {
         commitWithToast(state, 'Backup restored.', get().data);
+        // The routing canvas keeps the opening budget for its Restore button; a new data set needs a new one.
+        set((s) => ({
+          toasts: s.toasts.map((t, i) => (i === s.toasts.length - 1 ? { ...t, rebase: true } : t)),
+          ui: { ...s.ui, resetId: s.ui.resetId + 1 },
+        }));
       },
 
       resetDemo() {
@@ -322,6 +329,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         set((s) => ({
           data: toast.undo ?? s.data,
           toasts: s.toasts.filter((t) => t.id !== id),
+          ...(toast.rebase && toast.undo ? { ui: { ...s.ui, resetId: s.ui.resetId + 1 } } : {}),
         }));
         get().announce('Undone.');
       },
