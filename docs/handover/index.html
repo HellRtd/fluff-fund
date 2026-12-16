@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluff Fund handover</title>
+<meta name="claude:search" content="A knowledge transfer document for Fluff Fund, a single-page personal finance web app that saves toward purchase goals in Sri Lankan rupees. It covers setup commands, architecture, the money model, stored data, features, theming, motion, accessibility, tests, decisions and open items. Dark obsidian page with orange and teal accents, serif headings and an architecture diagram. Also a solution document, handover guide or developer onboarding page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#EFEFF2,#0A0A0C);--card:light-dark(#FFFFFF,#121215);--ink:light-dark(#0A0A0C,#F4F4F6);--muted:light-dark(#5D626C,#8A8F98);
+--line:light-dark(rgb(10 10 12/.1),rgb(255 255 255/.09));--well:light-dark(rgb(10 10 12/.04),rgb(255 255 255/.04));
+--accent:light-dark(#B93D0A,#FF7A1A);--fill:#FF7A1A;--growth:light-dark(#0F766E,#14B8A6);
+--serif:"Instrument Serif",Georgia,serif;--sans:Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:var(--serif);font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(40px,6vw,64px)}
+h1 i{font-style:italic}
+h2{font-size:clamp(30px,3.6vw,42px);margin-bottom:12px}
+h3{font:600 17px/1.3 var(--sans);margin:28px 0 8px}
+p{margin:0 0 14px;max-width:70ch}
+a{color:var(--accent)}
+code,.num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.88em}
+code{overflow-wrap:anywhere}
+.sub{color:var(--muted);font-size:13px;margin:8px 0 0}
+.lead{font-size:18px;max-width:62ch;margin-top:18px}
+.top{display:grid;gap:clamp(24px,4vw,48px)}
+.intro{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);column-gap:clamp(24px,4vw,56px)}
+.intro>*{grid-column:1}
+.intro .todo{grid-column:2;grid-row:1/span 3;align-self:end}
+@media(max-width:900px){.intro{grid-template-columns:minmax(0,1fr)}.intro .todo{grid-column:1;grid-row:auto}}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
+@media(max-width:560px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fig{border-top:1px solid var(--line);padding-top:10px}
+.fig b{display:block;font:400 clamp(30px,3.4vw,40px)/1 var(--serif);color:var(--ink)}
+.fig span{font-size:13px;color:var(--muted)}
+.fig.ok b{color:var(--growth)}
+.todo{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 20px}
+.todo h3{margin:0 0 8px}
+.todo ol{margin:0;padding-left:20px}
+.todo li{margin:4px 0}
+.arch{max-width:980px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:32px;padding:clamp(12px,2vw,24px)}
+.arch{overflow-x:auto}.arch svg{width:100%;min-width:620px;height:auto;display:block}
+.arch text{font-family:var(--sans)}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-block:1px solid var(--line);background:var(--card)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:10px 14px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--well);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{border-bottom:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card);border-radius:16px;overflow:hidden}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:13px;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td.r{text-align:right;white-space:nowrap}
+.formula{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:0 0 12px;font:15px/1.7 var(--mono);overflow-x:auto}
+.formula em{font-style:normal;color:var(--accent)}
+.cmd{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 14px;margin:0 0 8px}
+.cmd code{flex:1;font-size:14px}
+button{font:500 14px var(--sans);min-height:44px;min-width:72px;border-radius:999px;border:1px solid var(--line);background:var(--well);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:110px 84px minmax(0,1fr);gap:12px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
+.steps li b{font-weight:500}
+@media(max-width:560px){.steps li{grid-template-columns:minmax(0,1fr)}.steps li{gap:2px}}
+.tag{font-size:12px;border-radius:999px;padding:2px 10px;border:1px solid var(--line);white-space:nowrap}
+.tag.o{color:var(--accent);border-color:currentColor}
+.tag.g{color:var(--growth);border-color:currentColor}
+footer{color:var(--muted);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:calc(8em + 14px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}.stack tr{border-bottom:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap top">
+<div class="intro">
+<h1>Fluff Fund <i>handover</i></h1>
+<p class="lead">Fluff Fund is complete and on <code>main</code> at commit <code>1d7c9de</code> in <a href="https://github.com/HellRtd/fluff-fund">HellRtd/fluff-fund</a>. It is a browser-only React app that saves toward named purchases in Sri Lankan rupees, with no backend.</p>
+<div class="figs">
+<div class="fig"><b>12</b><span>build tasks done</span></div>
+<div class="fig ok"><b>79/79</b><span>unit tests pass</span></div>
+<div class="fig ok"><b>0</b><span>axe violations</span></div>
+<div class="fig ok"><b>28/28</b><span>contrast pairs pass</span></div>
+</div>
+<div class="todo">
+<h3>First steps for the next owner</h3>
+<ol>
+<li>Clone, install and run it (commands below).</li>
+<li>Read the two specs and the plan in <code>docs/superpowers/</code>.</li>
+<li>Do the VoiceOver walk, the one check still open.</li>
+<li>Delete the stale <code>wip/task-3</code> branch on GitHub.</li>
+</ol>
+</div>
+</div>
+<figure class="arch" aria-label="Architecture diagram">
+<svg viewBox="0 0 760 484" role="img" aria-label="Every change runs from a component through the store and the finance engine back to the page">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker></defs>
+<text x="24" y="36" font-size="16" font-weight="600" fill="var(--ink)">Every change runs component, store, finance engine, then back</text>
+<g fill="none" stroke="var(--muted)" stroke-width="1.25">
+<path d="M140 144V208" marker-end="url(#ar)"/><path d="M340 208V144" marker-end="url(#ar)"/>
+<path d="M140 308V356" marker-end="url(#ar)"/><path d="M340 356V308" marker-end="url(#ar)"/>
+<path d="M400 240H520" marker-end="url(#ar)"/><path d="M520 280H400" marker-end="url(#ar)"/>
+<path d="M628 308V356" marker-start="url(#ar)" marker-end="url(#ar)"/><path d="M520 104H400" marker-end="url(#ar)"/>
+</g>
+<g font-size="13">
+<rect x="24" y="64" width="376" height="80" rx="20" fill="none" stroke="var(--muted)"/>
+<text x="40" y="88" font-weight="600" fill="var(--ink)">UI components</text>
+<text x="40" y="108" fill="var(--ink)">src/components, one folder per page area</text>
+<text x="40" y="126" fill="var(--muted)">Reads useModel(), calls store actions on input</text>
+<rect x="520" y="64" width="216" height="80" rx="20" fill="none" stroke="var(--muted)"/>
+<text x="536" y="88" font-weight="600" fill="var(--ink)">Motion layer</text>
+<text x="536" y="108" fill="var(--ink)">GSAP, Locomotive, Framer</text>
+<text x="536" y="126" fill="var(--muted)">Animates wrapper elements</text>
+<rect x="24" y="208" width="376" height="100" rx="20" fill="var(--fill)" fill-opacity=".12" stroke="var(--accent)" stroke-width="2"/>
+<text x="40" y="232" font-weight="600" fill="var(--ink)">App store</text>
+<text x="40" y="252" fill="var(--ink)">src/state/store.ts, built on zustand</text>
+<text x="40" y="270" fill="var(--ink)">Every action runs settle() on the new state</text>
+<text x="40" y="288" fill="var(--muted)">Keeps toasts with Undo, announcements, ui flags</text>
+<rect x="520" y="208" width="216" height="100" rx="20" fill="none" stroke="var(--muted)"/>
+<text x="536" y="232" font-weight="600" fill="var(--ink)">Storage</text>
+<text x="536" y="252" fill="var(--ink)">src/lib/storage.ts</text>
+<text x="536" y="270" fill="var(--ink)">Validates, migrates v1</text>
+<text x="536" y="288" fill="var(--muted)">Saves 250 ms after edits</text>
+<rect x="24" y="356" width="376" height="100" rx="20" fill="none" stroke="var(--growth)" stroke-width="1.5"/>
+<text x="40" y="380" font-weight="600" fill="var(--ink)">Finance engine</text>
+<text x="40" y="400" fill="var(--ink)">src/lib: finance, projection, router, tradeoff,</text>
+<text x="40" y="418" fill="var(--ink)">pacing, rules, money, dates, validation</text>
+<text x="40" y="436" fill="var(--muted)">Pure functions with no React, unit tested</text>
+<rect x="520" y="356" width="216" height="80" rx="20" fill="none" stroke="var(--muted)"/>
+<text x="536" y="380" font-weight="600" fill="var(--ink)">Browser localStorage</text>
+<text x="536" y="400" fill="var(--ink)">fluff-fund/state@1</text>
+<text x="536" y="418" fill="var(--ink)">fluff-fund/theme</text>
+</g>
+<g font-size="11.5" fill="var(--muted)">
+<text x="148" y="180">user action</text><text x="348" y="180">new model</text>
+<text x="148" y="336">settle(), computeModel()</text><text x="348" y="336">next state</text>
+<text x="460" y="232" text-anchor="middle">save</text><text x="460" y="272" text-anchor="middle">load at start</text>
+<text x="460" y="96" text-anchor="middle">animates</text>
+</g>
+</svg>
+</figure>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#start">Getting started</a><a href="#overview">Overview</a><a href="#arch">Architecture</a><a href="#money">Money model</a><a href="#data">Data</a><a href="#features">Features</a><a href="#look">Theming and motion</a><a href="#a11y">Accessibility</a><a href="#tests">Testing</a><a href="#decisions">Decisions</a><a href="#open">Open items</a><a href="#files">Where to find things</a>
+</nav>
+
+<main>
+<section id="start" class="band"><div class="wrap cols">
+<div>
+<h2>Four commands start the app</h2>
+<p>Install Node 22 first. Vite 8 needs Node 20.19 or newer. The development server opens on <code>http://localhost:5173</code>.</p>
+<div class="cmd"><code>git clone https://github.com/HellRtd/fluff-fund.git</code><button type="button" data-copy>Copy</button></div>
+<div class="cmd"><code>cd fluff-fund</code><button type="button" data-copy>Copy</button></div>
+<div class="cmd"><code>npm install</code><button type="button" data-copy>Copy</button></div>
+<div class="cmd"><code>npm run dev</code><button type="button" data-copy>Copy</button></div>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>npm test</code></td><td>Vitest, 14 files, 79 tests</td></tr>
+<tr><td><code>npm run build</code></td><td><code>tsc --noEmit</code>, then a production build into <code>dist/</code></td></tr>
+<tr><td><code>npm run preview</code></td><td>Serves <code>dist/</code> on port 4173</td></tr>
+<tr><td><code>node scripts/shoot.mjs out</code></td><td>Browser checks against the preview server; over 10 minutes. <code>SHOOT_FINAL=1</code>, <code>SHOOT_T11=1</code> or <code>SHOOT_T12=1</code> run one group</td></tr>
+<tr><td><code>node scripts/contrast.mjs</code></td><td>Contrast table for every colour pair</td></tr>
+</tbody></table>
+<p class="sub">The build warns that the main chunk is 717 kB. It still succeeds.</p></div>
+</div></section>
+
+<section id="overview" class="band"><div class="wrap">
+<h2>A showcase app on believable seed data</h2>
+<p>Fluff Fund targets Awwwards-level craft and opens with sample data, so it works with no setup. Income, fixed costs and the ledger are seed data with no editing screens. Bank links, accounts, other currencies, interest in projections, chart libraries and deployment are out of scope.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Area</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Hero</td><td>Reserve total on rolling digits, a projection curve for the Primary Focus goal, a Pause live figures button</td></tr>
+<tr><td>Purchase targets</td><td>Up to 8 goals, one Primary Focus that receives the unassigned surplus, quick deposits of Rs 10,000 and Rs 50,000</td></tr>
+<tr><td>Allocator drawer</td><td>New goal form and monthly allocation sliders in steps of Rs 1,000</td></tr>
+<tr><td>Cashflow</td><td>Routing canvas, leak analyzer, surplus split and savings rules</td></tr>
+<tr><td>Overview</td><td>Monthly pacing card with an optional sweep of the unspent buffer</td></tr>
+<tr><td>Vaults</td><td>Interest tickers, wax seals, hold to break a seal</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="arch" class="band"><div class="wrap cols">
+<div>
+<h2>Data moves one way through four layers</h2>
+<p>React 19, Vite 8, TypeScript 7 and Tailwind 4 make up the base. A component calls a store action, the store settles the new state through the finance engine, and components re-read the model. The diagram at the top of this page shows the flow.</p>
+<p>The finance engine imports no React, so every money rule runs in Node tests. The motion layer animates wrapper elements and never touches money state.</p>
+<p class="sub">Runtime libraries: react, react-dom, zustand, framer-motion, gsap with @gsap/react, locomotive-scroll, lucide-react at stroke 1.5, Fontsource fonts. No backend, router or chart library.</p>
+</div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Folder</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>src/components/</code></td><td>UI by page area: header, hero, overview, goals, drawer, cashflow, vaults, ui, effects</td></tr>
+<tr><td><code>src/state/</code></td><td>zustand store, actions, toasts, announcements, <code>useModel()</code></td></tr>
+<tr><td><code>src/lib/</code></td><td>Pure money, dates, projection, routing, tradeoff, pacing, rules, validation, storage; tests beside each file</td></tr>
+<tr><td><code>src/motion/</code></td><td>GSAP setup, intro, opening timeline, scroll moments, Locomotive provider, Framer springs</td></tr>
+<tr><td><code>src/hooks/</code></td><td><code>useActiveSection</code>, <code>useFocusTrap</code>, <code>useTheme</code></td></tr>
+<tr><td><code>src/index.css</code></td><td>Theme tokens, Tailwind import, keyframes</td></tr>
+<tr><td><code>scripts/</code></td><td><code>shoot.mjs</code> browser checks, <code>contrast.mjs</code></td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="money" class="band"><div class="wrap">
+<h2>Every figure comes from one set of pure functions</h2>
+<p>Money is integer cents (Rs 1 = 100). Allocations sit on a Rs 1,000 grid. After each change the store runs <code>settle() = withBudgetInLimit(applyFundedRules(data))</code>, so funded goals release their allocation and the discretionary budget stays in range.</p>
+<div class="cols">
+<div>
+<div class="formula"><em>surplus</em> = netIncome − fixedCosts − Σ non-redirected recurring − discretionaryBudget</div>
+<div class="formula"><em>leftover</em> = surplus − Σ allocations<br><em>rate(g)</em> = allocation(g) + (g is primary ? leftover : 0)</div>
+<div class="formula"><em>days</em> = ceil((target − saved − lump − rollover) / rate × 30.436875)</div>
+</div>
+<div>
+<div class="figs" style="margin-top:0">
+<div class="fig"><b class="num">850k</b><span>seed net income, Rs</span></div>
+<div class="fig"><b class="num">238,821</b><span>surplus, Rs</span></div>
+<div class="fig"><b class="num">30,821</b><span>leftover, Rs</span></div>
+<div class="fig"><b>19 Feb 2027</b><span>Leica Q3 ETA from 10 Dec</span></div>
+</div>
+</div>
+</div>
+<div class="scroll" style="margin-top:20px"><table class="stack">
+<thead><tr><th>Rule</th><th>Behaviour</th><th>File</th></tr></thead>
+<tbody>
+<tr><td>Primary Focus</td><td>At most one goal; it receives the whole leftover. A funded goal cannot be primary</td><td><code>finance.ts</code></td></tr>
+<tr><td>Funded</td><td>Only real deposits count. The impulse lump and the rollover move the ETA and never the balance</td><td><code>finance.ts</code></td></tr>
+<tr><td>Over-allocation guard</td><td>When surplus falls below the allocations, they scale down to the Rs 1,000 grid, with a toast</td><td><code>finance.ts</code></td></tr>
+<tr><td>Quick-fund draw order</td><td>The goal's own unsealed vault, then the Everyday Buffer, then other unsealed vaults by largest free cash</td><td><code>finance.ts</code></td></tr>
+<tr><td>Safe to spend</td><td>Sum of free cash in unsealed vaults</td><td><code>finance.ts</code></td></tr>
+<tr><td>Interest</td><td>vaultTotal × APY × seconds since month start / (365 × 86400). Display only</td><td><code>finance.ts</code></td></tr>
+<tr><td>Projection curve</td><td>120 samples of Σ min(target, saved + boost + rollover + rate × t), horizon 6 to 60 months</td><td><code>projection.ts</code></td></tr>
+<tr><td>Routing splits</td><td>Essentials 60.7%, discretionary 11.2%, goal pool 28.1%. Discretionary maximum Rs 125,821</td><td><code>router.ts</code></td></tr>
+<tr><td>Tradeoff</td><td>Pulls Rs 25,000 from the lowest-priority donor: "Pull Rs 25,000 from Reserve (+261 days) to hit Leica Q3 19 days sooner"</td><td><code>tradeoff.ts</code></td></tr>
+<tr><td>Pacing</td><td>pace = budget × day / daysInMonth; rollover = max(0, pace − spent). Seed on 10 Dec is Rs 30,805 over pace</td><td><code>pacing.ts</code></td></tr>
+<tr><td>Savings rules</td><td>Skip moves a fixed amount to the primary goal. Round-up sweeps (unit − amount % unit) % unit per impulse buy into a vault. Seed has Rs 550 pending</td><td><code>rules.ts</code></td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="data" class="band"><div class="wrap">
+<h2>One localStorage key holds the whole state</h2>
+<p><code>AppState</code> version 2 lives under <code>fluff-fund/state@1</code>. The theme choice sits apart under <code>fluff-fund/theme</code>, so Reset demo data leaves it alone.</p>
+<div class="cols">
+<div class="scroll"><table class="stack">
+<thead><tr><th>Field</th><th>Holds</th></tr></thead>
+<tbody>
+<tr><td><code>version</code></td><td>Always 2</td></tr>
+<tr><td><code>seededAt</code></td><td>When the seed was made</td></tr>
+<tr><td><code>profile</code></td><td>Net income, fixed costs and breakdown, impulse average, discretionary budget</td></tr>
+<tr><td><code>goals</code></td><td>Name, short name, category, target, saved, allocation, vault</td></tr>
+<tr><td><code>vaults</code></td><td>Name, kind, APY in basis points, free cash, sealed</td></tr>
+<tr><td><code>ledger</code></td><td>Merchant, note, recurring or impulse, amount, date</td></tr>
+<tr><td><code>primaryGoalId</code></td><td>One goal id or null</td></tr>
+<tr><td><code>redirectedIds</code></td><td>Ledger ids redirected in the leak analyzer</td></tr>
+<tr><td><code>autoSweep</code></td><td>Pacing card switch</td></tr>
+<tr><td><code>rules</code></td><td>Kind, merchant, label, amount, target vault, enabled, swept ids, moved total</td></tr>
+</tbody></table></div>
+<div>
+<h3>Save and load</h3>
+<ol>
+<li>The store saves 250 ms after the last change, and on <code>pagehide</code> when a save is pending.</li>
+<li><code>loadState</code> validates every version 2 field.</li>
+<li>A valid version 1 state migrates: the budget copies the impulse average, <code>autoSweep</code> is false, the 2 seed rules are added.</li>
+<li>Invalid or unreadable data falls back to a fresh seed. A full or blocked store is ignored.</li>
+</ol>
+<p class="sub">The ledger seeds 14 items, 6 impulse buys and 8 subscriptions, dated in days before the first visit.</p>
+</div>
+</div>
+<div class="cols" style="margin-top:20px">
+<div class="scroll"><table>
+<thead><tr><th>Seed goal</th><th class="r">Target</th><th class="r">Saved</th><th class="r">Monthly</th></tr></thead>
+<tbody>
+<tr><td>Leica Q3 (primary)</td><td class="r num">2,150,000</td><td class="r num">1,985,000</td><td class="r num">40,000</td></tr>
+<tr><td>Tokyo</td><td class="r num">3,200,000</td><td class="r num">2,150,000</td><td class="r num">65,000</td></tr>
+<tr><td>Reserve</td><td class="r num">3,600,000</td><td class="r num">2,880,000</td><td class="r num">60,000</td></tr>
+<tr><td>Embody</td><td class="r num">780,000</td><td class="r num">552,000</td><td class="r num">25,000</td></tr>
+<tr><td>OP-1</td><td class="r num">720,000</td><td class="r num">380,000</td><td class="r num">18,000</td></tr>
+</tbody></table><p class="sub">Amounts in Rs.</p></div>
+<div class="scroll"><table>
+<thead><tr><th>Seed vault</th><th class="r">APY</th><th class="r">Free cash, Rs</th><th>Sealed</th></tr></thead>
+<tbody>
+<tr><td>Everyday Buffer</td><td class="r num">3.00%</td><td class="r num">285,000</td><td>No</td></tr>
+<tr><td>Fixed Deposit Reserve</td><td class="r num">8.50%</td><td class="r num">120,000</td><td>No</td></tr>
+<tr><td>Treasury Bill Ladder</td><td class="r num">7.90%</td><td class="r num">400,000</td><td>Yes</td></tr>
+<tr><td>Money Market Fund</td><td class="r num">8.75%</td><td class="r num">75,000</td><td>No</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section id="features" class="band"><div class="wrap">
+<h2>Eleven areas, each in its own component folder</h2>
+<p>Every money change goes through <code>src/state/store.ts</code>. Deposits, redirects, skip rules and round-up sweeps add a toast with Undo. A later change removes Undo from older toasts, so Undo never reverses a newer change.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Area</th><th>Components in <code>src/components/</code></th><th>Behaviour</th></tr></thead>
+<tbody>
+<tr><td>Header</td><td><code>header/</code> Header, NavPill, SafeToSpend, UnassignedPill, ThemeToggle</td><td>Glass bar that compacts after 80 px of scroll. The Unassigned pill opens "Give it a job"</td></tr>
+<tr><td>Hero</td><td><code>hero/</code> HeroCard, VelocityChart; <code>ui/</code> Odometer</td><td>Total saved and monthly velocity on rolling digits; projection curve with arrow-key markers</td></tr>
+<tr><td>Monthly pacing</td><td><code>overview/</code> PacingCard</td><td>Spent against pace; auto-sweep switch sends the rollover to the primary goal</td></tr>
+<tr><td>Purchase targets</td><td><code>goals/</code> GoalGrid, GoalCard, GoalMenu, QuickFundButton, SegmentedProgress</td><td>Star sets the primary. Quick-fund with Undo. Menu holds Delete with a confirm. Funded cards show Mark purchased</td></tr>
+<tr><td>Allocator drawer</td><td><code>drawer/</code> AllocatorDrawer, AllocateTab, AllocationSlider, NewGoalForm, TradeoffGroup</td><td>Modal drawer. A slider at its limit offers to pull Rs 25,000 from another goal</td></tr>
+<tr><td>Routing canvas</td><td><code>cashflow/</code> RoutingCanvas, SplitPill</td><td>Income through three splits to each goal; dragging a pill updates every ETA live</td></tr>
+<tr><td>Leak analyzer</td><td><code>cashflow/</code> LeakAnalyzer, SkipButton</td><td>Redirect a subscription or one-off buy to the primary goal and see the days saved</td></tr>
+<tr><td>Savings rules</td><td><code>cashflow/</code> RulesPanel, RuleForm</td><td>Skip and round-up rules, Trigger rule now, add or delete, at most 8</td></tr>
+<tr><td>Surplus split</td><td><code>cashflow/</code> SurplusSplit</td><td>How each month's surplus divides across goals</td></tr>
+<tr><td>Vaults</td><td><code>vaults/</code> VaultWall, VaultBox, InterestTicker, WaxSeal, HoldToBreak</td><td>Live interest; a 2 second hold, or Enter then a confirm, breaks a seal</td></tr>
+<tr><td>Shared UI</td><td><code>ui/</code> Announcer, Toasts, SkipLink, Card, SectionHeader; <code>effects/</code> NoiseOverlay</td><td>Announcements, Undo toasts, film grain, border spotlight</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="look" class="band"><div class="wrap cols">
+<div>
+<h2>Tokens drive both themes</h2>
+<p>Colours are CSS variables in <code>src/index.css</code> on <code>html[data-theme]</code>, passed to Tailwind 4 through <code>@theme inline</code>. A script in <code>index.html</code> sets the theme before first paint. Type is Instrument Serif for display, Inter for UI, JetBrains Mono with tabular figures for amounts.</p>
+<div class="scroll"><table>
+<thead><tr><th>Token</th><th>Dark</th><th>Light</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>--canvas</code></td><td class="num">#0A0A0C</td><td class="num">#EFEFF2</td><td>Page</td></tr>
+<tr><td><code>--surface</code></td><td class="num">#121215</td><td class="num">#FFFFFF</td><td>Cards</td></tr>
+<tr><td><code>--ink</code></td><td class="num">#F4F4F6</td><td class="num">#0A0A0C</td><td>Text</td></tr>
+<tr><td><code>--muted</code></td><td class="num">#8A8F98</td><td class="num">#5D626C</td><td>Quiet text</td></tr>
+<tr><td><code>--control</code></td><td class="num">#6E737C</td><td class="num">#767B85</td><td>3:1 borders</td></tr>
+<tr><td><code>--accent</code></td><td class="num">#FF7A1A</td><td class="num">#B93D0A</td><td>Orange primary</td></tr>
+<tr><td><code>--accent-fill</code></td><td class="num">#FF7A1A</td><td class="num">#FF7A1A</td><td>Large fills, dark text</td></tr>
+<tr><td><code>--growth</code></td><td class="num">#14B8A6</td><td class="num">#0F766E</td><td>Teal, growth only</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h2>Motion splits across four tools</h2>
+<p>No element gets two tools on one property. Reduced motion removes the intro, smooth scroll, scroll effects and spotlight. Pause live figures sets <code>ui.livePaused</code>, which stops tickers, pulses and shimmer.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Tool</th><th>Owns</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td>GSAP 3.15</td><td>Intro, opening timeline, scroll reveals on <code>[data-rise]</code>, header compaction; CustomEase <code>fluff</code></td><td><code>src/motion/</code></td></tr>
+<tr><td>Locomotive Scroll 5</td><td>Smooth scroll and nav glides on GSAP's ticker</td><td><code>SmoothScroll.tsx</code></td></tr>
+<tr><td>Framer Motion</td><td>Responses to input: drawer, popovers, chip flight, odometers</td><td><code>springs.ts</code></td></tr>
+<tr><td>CSS keyframes</td><td>Route pulses, Unassigned pill pulse, live dots</td><td><code>index.css</code></td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section id="a11y" class="band"><div class="wrap">
+<h2>WCAG 2.2 AA in both themes, one manual check left</h2>
+<p>axe-core finds 0 violations across the <code>wcag2a</code> to <code>wcag22aa</code> rule sets, drawer closed and open. The full keyboard map is in <code>README.md</code>; the design audit is <code>docs/design/accessibility-audit.md</code>. The VoiceOver walk on macOS and iOS could not run in the Linux build container.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Mechanism</th><th>Where</th><th>Criterion</th></tr></thead>
+<tbody>
+<tr><td>One polite live region fed by <code>announce()</code></td><td><code>ui/Announcer.tsx</code></td><td>4.1.3</td></tr>
+<tr><td>Undo on money changes; confirms stay armed until focus leaves or Esc</td><td>Toasts, confirms</td><td>3.3.4</td></tr>
+<tr><td>Pause live figures stops tickers, pulses, shimmer</td><td>Hero</td><td>2.2.2</td></tr>
+<tr><td>− and + beside every draggable pill; Enter and a confirm in place of the hold</td><td>Routing canvas, vaults</td><td>2.5.7</td></tr>
+<tr><td>44 px main targets, 32 px minimum row buttons</td><td>All controls</td><td>2.5.8</td></tr>
+<tr><td>Drawer focus trap; focus to the next card heading after a delete</td><td><code>useFocusTrap</code>, <code>focusAfterRemoval</code></td><td>2.4.3</td></tr>
+<tr><td>Charts as images with summary labels; arrow keys step the projection markers</td><td>VelocityChart, PacingCard</td><td>1.1.1</td></tr>
+<tr><td>320 px to 1440 px and 400% zoom with no sideways scroll</td><td>Whole page</td><td>1.4.10</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="tests" class="band"><div class="wrap cols">
+<div>
+<h2>Four gates passed at the last commit</h2>
+<p>79 unit tests, the production build, the browser script and the contrast script all pass at <code>1d7c9de</code>. Run <code>npm test</code> and <code>npm run build</code> before every commit.</p>
+<p><code>scripts/shoot.mjs</code> drives Chromium through Playwright against the preview server and exits 1 on any failure.</p>
+<ul>
+<li>Screenshots in both themes at 320, 390, 768 and 1440 px.</li>
+<li>Overflow and clipped text checks, also at 400% zoom.</li>
+<li>axe-core in both themes.</li>
+<li>A walk through the README keyboard map.</li>
+<li>Feature checks for the canvas, tradeoff, pacing, rules, Undo and focus.</li>
+</ul>
+<p class="sub">UI components have no unit tests; the browser script covers them.</p>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Test file</th><th class="r">Tests</th><th>Covers</th></tr></thead>
+<tbody>
+<tr><td><code>state/store</code></td><td class="r num">16</td><td>Actions, Undo, reset, rules</td></tr>
+<tr><td><code>lib/finance</code></td><td class="r num">11</td><td>Surplus, rates, ETAs, deposits</td></tr>
+<tr><td><code>lib/rules</code></td><td class="r num">7</td><td>Matching, round-ups</td></tr>
+<tr><td><code>lib/storage</code></td><td class="r num">7</td><td>Load, save, migration</td></tr>
+<tr><td><code>lib/router</code></td><td class="r num">6</td><td>Splits, budget range</td></tr>
+<tr><td><code>lib/money</code></td><td class="r num">5</td><td>LKR formatting</td></tr>
+<tr><td><code>lib/projection</code></td><td class="r num">5</td><td>Curve, horizon</td></tr>
+<tr><td><code>lib/tradeoff</code></td><td class="r num">5</td><td>Donor, pull amount</td></tr>
+<tr><td><code>lib/dates</code></td><td class="r num">3</td><td>Day-first dates</td></tr>
+<tr><td><code>lib/intro</code></td><td class="r num">3</td><td>Intro, marker timing</td></tr>
+<tr><td><code>lib/layout</code></td><td class="r num">3</td><td>Goal grid spans</td></tr>
+<tr><td><code>lib/pacing</code></td><td class="r num">3</td><td>Pace, rollover</td></tr>
+<tr><td><code>lib/validation</code></td><td class="r num">3</td><td>Goal form, rupee parsing</td></tr>
+<tr><td><code>lib/theme</code></td><td class="r num">2</td><td>Theme choice</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="decisions" class="band"><div class="wrap">
+<h2>Fourteen decisions still bind the code</h2>
+<p>Changing any row below is a product decision. The owner set the first six; reviewers ruled on the rest during the build.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Decision</th><th>Reason</th><th>By</th></tr></thead>
+<tbody>
+<tr><td>LKR, integer cents, day-first dates</td><td>Owner request</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>Dark and light themes, orange primary, teal secondary</td><td>Owner request; light values pass contrast</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>Pulses use orange, never gold #D4AF37</td><td>Gold left with the palette change</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>Same storage key, version 2 with a migration</td><td>Saved data must survive upgrades</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>Asia/Colombo for pacing and dates</td><td>Owner's time zone</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>Commits go to <code>main</code>, pushed after each</td><td>Owner's brief</td><td><span class="tag o">Owner</span></td></tr>
+<tr><td>ETA dates round up to whole days</td><td>70.91 days from 10 Dec must read 19 Feb 2027</td><td><span class="tag">Review</span></td></tr>
+<tr><td>Desktop nav from 1024 px, floating pill below</td><td>Header overflowed at 768 to 1023 px</td><td><span class="tag">Review</span></td></tr>
+<tr><td>Theme toggle also in the footer</td><td>Phones had no theme switch</td><td><span class="tag">Review</span></td></tr>
+<tr><td>No Undo for allocations, seals, redirects, adding or toggling rules</td><td>Each switches back in place</td><td><span class="tag">Review</span></td></tr>
+<tr><td>Footer line fade starts at 45% opacity</td><td>15% failed contrast at about 1.4:1</td><td><span class="tag">Review</span></td></tr>
+<tr><td>A later change removes older Undo buttons</td><td>A stale Undo reversed newer changes</td><td><span class="tag">Review</span></td></tr>
+<tr><td>Skip button name starts with its visible text</td><td>WCAG 2.5.3 label in name</td><td><span class="tag">Review</span></td></tr>
+<tr><td>Savings chip overlay renders into <code>document.body</code></td><td>A transformed ancestor broke <code>position: fixed</code></td><td><span class="tag">Review</span></td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="open" class="band"><div class="wrap">
+<h2>No open defects, five items for the next owner</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Item</th><th>Detail</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>VoiceOver walk</td><td>Could not run in the Linux build container</td><td>Walk the README keyboard map with VoiceOver in Safari</td></tr>
+<tr><td>Bundle size</td><td>Main chunk is 717 kB, above Vite's 500 kB warning</td><td>Load GSAP plugins, vaults and the drawer with <code>import()</code></td></tr>
+<tr><td>Stale branch</td><td><code>wip/task-3</code> remains on GitHub</td><td>Delete it on GitHub</td></tr>
+<tr><td>Empty rollover on seed data</td><td>The seed runs Rs 30,805 over pace on 10 Dec</td><td>Expected; under-pace spending shows it</td></tr>
+<tr><td>No deployment</td><td>Runs only from a local build</td><td>Host <code>dist/</code> on GitHub Pages, Vercel or Netlify</td></tr>
+</tbody></table></div>
+<p class="sub" style="margin-top:12px">Real personal use would also need forms for income, fixed costs and the ledger, which the spec left out.</p>
+</div></section>
+
+<section id="files" class="band"><div class="wrap cols">
+<div>
+<h2>Two specs and a plan explain every choice</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Path</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>README.md</code></td><td>Features, commands, data notes, keyboard map</td></tr>
+<tr><td><code>docs/superpowers/specs/2026-12-10-fluff-fund-design.md</code></td><td>Base design spec</td></tr>
+<tr><td><code>docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md</code></td><td>Spec section 11: the four upgrades</td></tr>
+<tr><td><code>docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-request.md</code></td><td>Owner's upgrade request and decisions</td></tr>
+<tr><td><code>docs/superpowers/plans/2026-12-10-fluff-fund.md</code></td><td>Plan, Tasks 1 to 12 with tests and values</td></tr>
+<tr><td><code>docs/design/accessibility-audit.md</code></td><td>WCAG audit and contrast table</td></tr>
+<tr><td><code>docs/design/canvas-*.dc.html</code></td><td>Design comps, dark and light</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h2>Built in 13 steps over 2 days</h2>
+<ol class="steps">
+<li><span class="num">11 Dec 2026</span><code>1d7c9de</code><b>Final review fixes: Undo scope, rollover in the curve, focus after removals</b></li>
+<li><span class="num">11 Dec 2026</span><code>dfde97c</code><span>Savings micro-rules <span class="tag g">Task 12</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>5537cf9</code><span>Tradeoff rebalancer and rollover pacing <span class="tag g">Task 11</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>5b2a8d8</code><span>Routing canvas and data model v2 <span class="tag g">Task 10</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>3862ebb</code><span>Film grain, spotlight, polish <span class="tag">Task 9</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>369dd5f</code><span>GSAP intro and scroll motion <span class="tag">Task 8</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>f4ac36f</code><span>Vaults wall <span class="tag">Task 7</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>53d8415</code><span>Leak analyzer, surplus split, persistence <span class="tag">Task 6</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>18e23bb</code><span>Allocator drawer, new goal form <span class="tag">Task 5</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>950dc2c</code><span>Goal cards with quick-fund <span class="tag">Task 4</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>abb344d</code><span>Layout, hero, projection curve <span class="tag">Task 3</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>1e26447</code><span>Finance engine, seed, store <span class="tag">Task 2</span></span></li>
+<li><span class="num">10 Dec 2026</span><code>56f1d36</code><span>Setup, tokens, typography <span class="tag">Task 1</span></span></li>
+</ol>
+<p class="sub">Teal tags mark the upgrade tasks. <code>git log --oneline</code> lists all 31 commits.</p>
+</div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">Fluff Fund handover, written 15 Dec 2026 from the repository at <code>1d7c9de</code>.</div></footer>
+
+<script>
+{
+  for (const b of document.querySelectorAll('[data-copy]')) {
+    b.addEventListener('click', async () => {
+      const t = b.previousElementSibling.textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Select it'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+    });
+  }
+}
+</script>
+</body>
+</html>

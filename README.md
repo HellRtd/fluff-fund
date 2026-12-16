@@ -2,6 +2,8 @@
 
 Fluff Fund is a single-page personal-finance app that tracks a private reserve in Sri Lankan rupees (LKR). It shows purchase goals, vault interest, a savings projection and the monthly cash flow, in dark and light themes. Amounts read `Rs 238,821`, negatives `−Rs 5,000`, dates day-first (`19 Feb 2027`). Money is stored as integer cents (Rs 1 = 100).
 
+For setup, architecture, the money model, decisions and open items, read the handover in [`docs/handover/`](docs/handover/README.md).
+
 ## Features
 
 - Hero total with odometer figures, a keyboard-steppable projection chart and a "Pause live figures" button.

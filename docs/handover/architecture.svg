@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" font-family="Inter, system-ui, sans-serif" viewBox="0 0 760 484" role="img" aria-label="Every change runs from a component through the store and the finance engine back to the page">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5D626C"/></marker></defs><rect width="760" height="484" fill="#FFFFFF"/>
+<text x="24" y="36" font-size="16" font-weight="600" fill="#0A0A0C">Every change runs component, store, finance engine, then back</text>
+<g fill="none" stroke="#5D626C" stroke-width="1.25">
+<path d="M140 144V208" marker-end="url(#ar)"/><path d="M340 208V144" marker-end="url(#ar)"/>
+<path d="M140 308V356" marker-end="url(#ar)"/><path d="M340 356V308" marker-end="url(#ar)"/>
+<path d="M400 240H520" marker-end="url(#ar)"/><path d="M520 280H400" marker-end="url(#ar)"/>
+<path d="M628 308V356" marker-start="url(#ar)" marker-end="url(#ar)"/><path d="M520 104H400" marker-end="url(#ar)"/>
+</g>
+<g font-size="13">
+<rect x="24" y="64" width="376" height="80" rx="20" fill="none" stroke="#5D626C"/>
+<text x="40" y="88" font-weight="600" fill="#0A0A0C">UI components</text>
+<text x="40" y="108" fill="#0A0A0C">src/components, one folder per page area</text>
+<text x="40" y="126" fill="#5D626C">Reads useModel(), calls store actions on input</text>
+<rect x="520" y="64" width="216" height="80" rx="20" fill="none" stroke="#5D626C"/>
+<text x="536" y="88" font-weight="600" fill="#0A0A0C">Motion layer</text>
+<text x="536" y="108" fill="#0A0A0C">GSAP, Locomotive, Framer</text>
+<text x="536" y="126" fill="#5D626C">Animates wrapper elements</text>
+<rect x="24" y="208" width="376" height="100" rx="20" fill="#FF7A1A" fill-opacity=".12" stroke="#B93D0A" stroke-width="2"/>
+<text x="40" y="232" font-weight="600" fill="#0A0A0C">App store</text>
+<text x="40" y="252" fill="#0A0A0C">src/state/store.ts, built on zustand</text>
+<text x="40" y="270" fill="#0A0A0C">Every action runs settle() on the new state</text>
+<text x="40" y="288" fill="#5D626C">Keeps toasts with Undo, announcements, ui flags</text>
+<rect x="520" y="208" width="216" height="100" rx="20" fill="none" stroke="#5D626C"/>
+<text x="536" y="232" font-weight="600" fill="#0A0A0C">Storage</text>
+<text x="536" y="252" fill="#0A0A0C">src/lib/storage.ts</text>
+<text x="536" y="270" fill="#0A0A0C">Validates, migrates v1</text>
+<text x="536" y="288" fill="#5D626C">Saves 250 ms after edits</text>
+<rect x="24" y="356" width="376" height="100" rx="20" fill="none" stroke="#0F766E" stroke-width="1.5"/>
+<text x="40" y="380" font-weight="600" fill="#0A0A0C">Finance engine</text>
+<text x="40" y="400" fill="#0A0A0C">src/lib: finance, projection, router, tradeoff,</text>
+<text x="40" y="418" fill="#0A0A0C">pacing, rules, money, dates, validation</text>
+<text x="40" y="436" fill="#5D626C">Pure functions with no React, unit tested</text>
+<rect x="520" y="356" width="216" height="80" rx="20" fill="none" stroke="#5D626C"/>
+<text x="536" y="380" font-weight="600" fill="#0A0A0C">Browser localStorage</text>
+<text x="536" y="400" fill="#0A0A0C">fluff-fund/state@1</text>
+<text x="536" y="418" fill="#0A0A0C">fluff-fund/theme</text>
+</g>
+<g font-size="11.5" fill="#5D626C">
+<text x="148" y="180">user action</text><text x="348" y="180">new model</text>
+<text x="148" y="336">settle(), computeModel()</text><text x="348" y="336">next state</text>
+<text x="460" y="232" text-anchor="middle">save</text><text x="460" y="272" text-anchor="middle">load at start</text>
+<text x="460" y="96" text-anchor="middle">animates</text>
+</g>
+</svg>
