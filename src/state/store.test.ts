@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { computeModel } from '../lib/finance';
+import { applyFundedRules, computeModel } from '../lib/finance';
+import { withBudgetInLimit } from '../lib/router';
 import { formatMoney } from '../lib/money';
 import { createSeedState } from '../lib/seed';
 import { createAppStore } from './store';
@@ -127,6 +128,17 @@ describe('app store', () => {
     expect(st.getState().toasts).toHaveLength(0);
     st.getState().rebalance('leica', 'op1', 9900000);
     expect(st.getState().data.goals.find((g) => g.id === 'op1')!.allocationCents).toBe(1800000);
+  });
+  test('restoreBackup replaces the data and Undo brings it back', () => {
+    expect(st.getState().quickFund('leica', 500_000)).toBe(true);
+    const before = st.getState().data;
+    const seed = createSeedState(now);
+    st.getState().restoreBackup(seed);
+    expect(st.getState().data).toEqual(withBudgetInLimit(applyFundedRules(seed)));
+    const t = st.getState().toasts.at(-1)!;
+    expect(t.text).toBe('Backup restored.');
+    st.getState().undoToast(t.id);
+    expect(st.getState().data).toEqual(before);
   });
   test('setAutoSweep persists the flag', () => {
     st.getState().setAutoSweep(true);

@@ -65,6 +65,8 @@ export interface AppStore {
   addRule(input: NewRuleInput): string | null;
   toggleRule(id: string): void;
   deleteRule(id: string): void;
+  /** Replaces the data with a parsed backup, with a toast whose Undo brings the old data back. */
+  restoreBackup(state: AppState): void;
   resetDemo(): void;
   openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
   closeDrawer(): void;
@@ -281,6 +283,10 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         const rule = before.rules.find((r) => r.id === id);
         if (!rule) return;
         commitWithToast({ ...before, rules: before.rules.filter((r) => r.id !== id) }, `${rule.label} deleted.`, before);
+      },
+
+      restoreBackup(state) {
+        commitWithToast(state, 'Backup restored.', get().data);
       },
 
       resetDemo() {

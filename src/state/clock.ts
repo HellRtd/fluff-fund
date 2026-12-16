@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import { localDayKey } from '../lib/dates';
+
+export { localDayKey };
 
 /**
  * The app's one clock (architecture P3). Render-time dates come from `useToday()`, which changes only when the
@@ -14,13 +17,6 @@ export function now(): Date {
 
 export function setNowForTests(at: Date | null): void {
   override = at;
-}
-
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** `YYYY-MM-DD` from the local date fields. */
-export function localDayKey(at: Date): string {
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
 
 let cached: { key: string; at: Date } | null = null;

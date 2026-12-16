@@ -31,3 +31,10 @@ export function monthsLabel(days: number): string {
 export function formatDays(n: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** `YYYY-MM-DD` from the local date fields. */
+export function localDayKey(at: Date): string {
+  return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`;
+}

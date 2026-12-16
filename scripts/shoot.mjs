@@ -2214,8 +2214,51 @@ async function networkSilencePass(browser, theme) {
   await context.close();
 }
 
+async function backupPass(browser, theme) {
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 });
+  const total = () => page.locator('#overview .sr-only').filter({ hasText: /^Rs/ }).first().textContent();
+  const saved = await total();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(600);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download backup', exact: true }).click(),
+  ]);
+  const name = download.suggestedFilename();
+  if (!/^fluff-fund-backup-\d{4}-\d{2}-\d{2}\.json$/.test(name)) fail(`backup ${theme}: file name "${name}"`);
+  const file = path.join(outDir, `backup-${theme}.json`);
+  await download.saveAs(file);
+
+  const picker = page.locator('input[type="file"]');
+  await picker.setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"goals": 5}') });
+  const alert = page.getByRole('alert');
+  await alert.waitFor({ timeout: 3000 }).catch(() => {});
+  const alertText = (await alert.count()) ? (await alert.textContent())?.trim() : '';
+  if (alertText !== 'That file is not a Fluff Fund backup. Nothing changed.') fail(`backup ${theme}: alert read "${alertText}"`);
+  await page.screenshot({ path: path.join(outDir, `backup-alert-${theme}.png`) });
+  await runAxe(page, `${theme} 1440 backup alert`);
+
+  // Change the data, then restore the file: the total goes back to the saved one.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole('button', { name: /^\+\s*Rs\s*[\d,]+ to / }).first().click();
+  await page.waitForTimeout(400);
+  const changed = await total();
+  await picker.setInputFiles(file);
+  const toast = page.locator('.pointer-events-auto').getByText('Backup restored.', { exact: true });
+  await toast.waitFor({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(1500); // The odometer rolls back.
+  const restored = await total();
+  const toastShown = (await toast.count()) === 1;
+  const alertGone = (await page.getByRole('alert').count()) === 0;
+  console.log(`  backup ${theme}: ${name}; alert ok; ${saved} to ${changed} to ${restored}; toast ${toastShown}`);
+  if (!toastShown) fail(`backup ${theme}: no "Backup restored." toast`);
+  if (changed === saved || restored !== saved) fail(`backup ${theme}: total ${saved} to ${changed} to ${restored}`);
+  if (!alertGone) fail(`backup ${theme}: the alert stayed after a valid restore`);
+  await context.close();
+}
+
 // SHOOT_QUICK=1 runs the CI group: axe and the first Tab at 1440, axe at 390, reflow at 320, the keyboard
-// walkthrough and network silence, in both themes.
+// walkthrough, network silence and backup and restore, in both themes.
 const QUICK = process.env.SHOOT_QUICK === '1';
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
@@ -2245,6 +2288,7 @@ try {
       await narrow.context.close();
       await keyboardPass(browser, theme);
       await networkSilencePass(browser, theme);
+      await backupPass(browser, theme);
       continue;
     }
 

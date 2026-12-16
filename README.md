@@ -36,13 +36,15 @@ npm run check:browser -- <outDir> # full browser checks; needs the preview serve
 SHOOT_QUICK=1 npm run check:browser -- <outDir>   # the quick group CI runs
 ```
 
-`scripts/shoot.mjs` takes screenshots in both themes at 320, 390, 768, 1024 and 1440 px, checks for horizontal overflow and clipped text (also at 400% zoom), runs axe-core for WCAG 2.2 AA in both themes, walks the keyboard table below and exits 1 on any failure. The full run takes about 15 minutes. `SHOOT_QUICK=1` runs a 3 minute group: axe at 1440 and 390 px, reflow at 320 px, the first Tab, the keyboard table, and a check that using the app sends no network request after load.
+`scripts/shoot.mjs` takes screenshots in both themes at 320, 390, 768, 1024 and 1440 px, checks for horizontal overflow and clipped text (also at 400% zoom), runs axe-core for WCAG 2.2 AA in both themes, walks the keyboard table below and exits 1 on any failure. The full run takes about 15 minutes. `SHOOT_QUICK=1` runs a 3 minute group: axe at 1440 and 390 px, reflow at 320 px, the first Tab, the keyboard table, a check that using the app sends no network request after load, and a backup download, rejected file and restore.
 
 CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: the unit tests in UTC and in Asia/Colombo, the build, `check:budget`, `check:contrast`, `check:design` and the quick browser group. Screenshots are uploaded when a step fails.
 
 ## Your data
 
 Data stays in this browser (localStorage key `fluff-fund/state@1`). Saved data from before these upgrades (version 1) upgrades to version 2 under the same key on load, and gains the two seed savings rules. Nothing is sent anywhere. "Reset demo data" in the footer restores the seed data after a confirm. The theme follows your device until you pick one with the header toggle. That choice is stored separately (`fluff-fund/theme`), so Reset leaves it alone.
+
+Back up your data. Clearing site data, or a browser that evicts storage, deletes everything. "Download backup" in the footer saves `fluff-fund-backup-YYYY-MM-DD.json`, the full state as JSON, and asks the browser to keep this site's storage. "Restore backup" reads such a file through the same checks as a load, so a version 1 backup upgrades too. A restore shows a toast with Undo. A file over 1 MB, or one that is not a Fluff Fund backup, changes nothing and says so.
 
 ## Accessibility
 
@@ -82,5 +84,8 @@ The target is WCAG 2.2 AA in both themes. Axe-core reports no violations for the
 | Add a rule form | Savings rules, after the last rule | Opens the form, focus the rule type; an invalid submit focuses the first named error; Add rule closes it and refocuses "Add a rule" | none | Rule type: Left and right |
 | Slide to release | per sealed vault, before the chevron | Open confirm, focus "Break seal" | Cancel confirm | none |
 | Vault chevron | per vault, after the seal control | Open or close its drawer | none | none |
+| Download backup | footer, first | Save the backup file, announce "Backup downloaded." | none | none |
+| Restore backup | footer, after Download backup | Open the file picker. A backup replaces the data, with a toast and Undo; any other file shows an alert and changes nothing | none | none |
+| Reset demo data | footer, after the theme toggle | The first press arms it ("Click again to reset"); the second restores the seed and announces it | Disarm | none |
 | Toast: Undo, Dismiss | after the footer, before the drawer; reachable only while a toast shows | Undo restores the change; Dismiss closes. A later change removes a toast's Undo | none | none |
 | Drawer | modal | none | Close, return focus | Tabs: Left and right |
