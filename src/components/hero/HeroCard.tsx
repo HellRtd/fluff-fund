@@ -5,6 +5,7 @@ import { interestThisMonthCents } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import { gsap, MOTION_OK, useGSAP } from '../../motion/gsap';
 import { useApp, useModel } from '../../state/store';
+import { now } from '../../state/clock';
 import { UnassignedPill } from '../header/UnassignedPill';
 import { Card } from '../ui/Card';
 import { Odometer } from '../ui/Odometer';
@@ -21,8 +22,8 @@ function InterestTicker() {
 
   useEffect(() => {
     const write = () => {
-      const now = new Date();
-      const cents = vaults.reduce((sum, v) => sum + interestThisMonthCents(vaultTotals[v.id] ?? 0, v.apyBps, now), 0);
+      const at = now();
+      const cents = vaults.reduce((sum, v) => sum + interestThisMonthCents(vaultTotals[v.id] ?? 0, v.apyBps, at), 0);
       if (node.current) node.current.textContent = formatMoney(cents, { decimals: 6, sign: true });
     };
     write();

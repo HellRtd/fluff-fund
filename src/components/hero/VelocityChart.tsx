@@ -6,6 +6,7 @@ import { monotonePath, projectedTotalAt, projectionSeries } from '../../lib/proj
 import type { Model } from '../../lib/types';
 import { springs } from '../../motion/springs';
 import { appStore } from '../../state/store';
+import { useToday } from '../../state/clock';
 
 const STEP = 50000000; // y-axis rounds to Rs 500,000
 const SNAP_PX = 24;
@@ -17,7 +18,7 @@ export function VelocityChart({ model }: { model: Model }) {
   const helpId = `${ids}-help`;
   const listId = `${ids}-list`;
   const reduce = useReducedMotion();
-  const now = useMemo(() => new Date(), [model]);
+  const now = useToday();
   // Same rule as finance etaDate: a goal funded part-way through a day is funded by its end.
   const dateAt = (day: number) => addDays(now, Math.ceil(day));
 

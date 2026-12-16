@@ -1,10 +1,12 @@
 import { motion } from 'framer-motion';
 import { useState } from 'react';
 import { formatLongDate } from '../../lib/dates';
-import { computeModel, planDeposit, QUICK_FUND_CENTS } from '../../lib/finance';
+import { planDeposit, QUICK_FUND_CENTS } from '../../lib/finance';
 import { formatMoney, type Cents } from '../../lib/money';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
+import { today } from '../../state/clock';
+import { modelFor } from '../../state/model';
 
 interface QuickFundButtonProps {
   goalId: string;
@@ -25,7 +27,7 @@ export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonP
     const plan = planDeposit(state.data, goalId, cents);
     if (!plan || !state.quickFund(goalId, cents)) return;
     setGhost((g) => ({ n: (g?.n ?? 0) + 1, text: formatMoney(plan.amountCents, { sign: true }) }));
-    const next = computeModel(appStore.getState().data, new Date()).goals.find((m) => m.goal.id === goalId);
+    const next = modelFor(appStore.getState().data, today()).goals.find((m) => m.goal.id === goalId);
     const tail = !next || next.funded ? 'Fully funded.' : next.etaDate ? `New ETA ${formatLongDate(next.etaDate)}.` : 'No ETA yet.';
     state.announce(`Added ${formatMoney(plan.amountCents)} to ${goal.shortName}. ${tail}`);
   };

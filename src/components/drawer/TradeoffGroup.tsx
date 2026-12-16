@@ -5,6 +5,7 @@ import { formatMoney } from '../../lib/money';
 import { planTradeoff, tradeoffDonors } from '../../lib/tradeoff';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
+import { useToday } from '../../state/clock';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 /** The pull a tradeoff offers, before the cap at the donor's allocation (spec §11.3). */
@@ -29,7 +30,8 @@ export function TradeoffGroup({ goalId, onClose }: TradeoffGroupProps) {
   const donors = tradeoffDonors(data, goalId);
   // A chosen donor that is no longer a candidate falls back to the default.
   const chosen = donorId && donors.includes(donorId) ? donorId : undefined;
-  const plan = planTradeoff(data, goalId, TRADEOFF_PULL_CENTS, new Date(), chosen);
+  const day = useToday();
+  const plan = planTradeoff(data, goalId, TRADEOFF_PULL_CENTS, day, chosen);
   const name = (id: string) => data.goals.find((g) => g.id === id)?.shortName ?? '';
 
   useEffect(() => {

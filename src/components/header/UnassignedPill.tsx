@@ -6,6 +6,7 @@ import { assignPreview } from '../../lib/tradeoff';
 import type { AppState, GoalModel } from '../../lib/types';
 import { springs } from '../../motion/springs';
 import { appStore, useApp, useModel } from '../../state/store';
+import { useToday } from '../../state/clock';
 import { Odometer } from '../ui/Odometer';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
@@ -17,7 +18,8 @@ interface UnassignedPillProps {
 
 /** The effect of assigning everything to one goal: "Tokyo, 158 days sooner. Leica Q3 55 days later." */
 function OptionCopy({ data, gm, primary }: { data: AppState; gm: GoalModel; primary: GoalModel | undefined }) {
-  const p = assignPreview(data, gm.goal.id, new Date());
+  const day = useToday();
+  const p = assignPreview(data, gm.goal.id, day);
   const name = gm.goal.shortName;
   if (!p) return <>{name}</>;
   if (gm.isPrimary) return <>{name}, same date. Locks it in.</>;

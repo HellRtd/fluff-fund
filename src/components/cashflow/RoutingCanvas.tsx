@@ -2,12 +2,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Lock, Star } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDate } from '../../lib/dates';
-import { computeModel } from '../../lib/finance';
 import { formatMoney, type Cents } from '../../lib/money';
 import { bezierPath, formatPercent, maxDiscretionaryCents, pulseCount, routeSplits } from '../../lib/router';
 import type { AppState, GoalModel } from '../../lib/types';
 import { springs } from '../../motion/springs';
 import { appStore, useApp, useModel } from '../../state/store';
+import { today } from '../../state/clock';
+import { modelFor } from '../../state/model';
 import { Card } from '../ui/Card';
 import { SplitPill, type AdjustKind } from './SplitPill';
 
@@ -38,7 +39,7 @@ function useMedia(query: string): boolean {
 
 const sameGeometry = (a: Geometry, b: Geometry) => JSON.stringify(a) === JSON.stringify(b);
 
-const primaryOf = (state: AppState) => computeModel(state, new Date()).goals.find((g) => g.isPrimary) ?? null;
+const primaryOf = (state: AppState) => modelFor(state, today()).goals.find((g) => g.isPrimary) ?? null;
 
 function deltaChip(days: number) {
   if (days > 0) return { text: `+${days} ${days === 1 ? 'day' : 'days'}`, cls: 'bg-fg/8 text-ink' };

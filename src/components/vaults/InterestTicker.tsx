@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { interestThisMonthCents } from '../../lib/finance';
 import { formatMoney, type Cents } from '../../lib/money';
 import { appStore } from '../../state/store';
+import { now } from '../../state/clock';
 
 interface InterestTickerProps {
   totalCents: Cents;
@@ -18,7 +19,7 @@ export function InterestTicker({ totalCents, apyBps }: InterestTickerProps) {
   useEffect(() => {
     const write = () => {
       if (node.current) {
-        node.current.textContent = formatMoney(interestThisMonthCents(totalCents, apyBps, new Date()), {
+        node.current.textContent = formatMoney(interestThisMonthCents(totalCents, apyBps, now()), {
           decimals: 6,
           sign: true,
         });
@@ -36,7 +37,7 @@ export function InterestTicker({ totalCents, apyBps }: InterestTickerProps) {
 
 /** "Interest this month: Rs 12,894", rounded to the hour so it changes at most hourly. */
 export function useInterestReading(totalCents: Cents, apyBps: number): string {
-  const hour = Math.floor(Date.now() / 3_600_000);
+  const hour = Math.floor(now().getTime() / 3_600_000);
   return useMemo(
     () => formatMoney(Math.round(interestThisMonthCents(totalCents, apyBps, new Date(hour * 3_600_000)))),
     [totalCents, apyBps, hour],

@@ -4,6 +4,7 @@ import { formatCompact, formatMoney } from '../../lib/money';
 import { monthPacing, type MonthPacing } from '../../lib/pacing';
 import { springs } from '../../motion/springs';
 import { useApp, useModel } from '../../state/store';
+import { useToday } from '../../state/clock';
 import { Card } from '../ui/Card';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
@@ -72,7 +73,8 @@ export function PacingCard() {
   const data = useApp((s) => s.data);
   const setAutoSweep = useApp((s) => s.setAutoSweep);
   const model = useModel();
-  const p = useMemo(() => monthPacing(data, new Date()), [data]);
+  const day = useToday();
+  const p = useMemo(() => monthPacing(data, day), [data, day]);
   const primary = model.goals.find((g) => g.isPrimary);
   const on = data.autoSweep && Boolean(primary);
   const over = p.overPaceCents > 0;

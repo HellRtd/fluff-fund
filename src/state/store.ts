@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
@@ -18,6 +17,8 @@ import { MAX_RULES, planTrigger, validateRule, type NewRuleInput } from '../lib/
 import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
 import { tradeoffDonors } from '../lib/tradeoff';
 import { createSeedState } from '../lib/seed';
+import { now, useToday } from './clock';
+import { modelFor } from './model';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
 
@@ -194,7 +195,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
         const d = get().data;
         const goal = d.goals.find((g) => g.id === goalId);
         if (!goal || goal.savedCents >= goal.targetCents) return;
-        const cents = Math.max(0, computeModel(d, new Date()).leftoverCents);
+        const cents = Math.max(0, computeModel(d, now()).leftoverCents);
         if (cents <= 0) return;
         commitAndAnnounce(
           { ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: g.allocationCents + cents } : g)) },
@@ -216,7 +217,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
               ? { ...g, allocationCents: g.allocationCents - pullCents }
               : g;
         commitAndAnnounce({ ...d, goals: d.goals.map(moved) }, (next) => {
-          const eta = computeModel(next, new Date()).goals.find((g) => g.goal.id === goalId)?.etaDate;
+          const eta = computeModel(next, now()).goals.find((g) => g.goal.id === goalId)?.etaDate;
           const when = eta ? `now ${formatDate(eta)}` : 'has no date yet';
           return `Moved ${formatMoney(pullCents)} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`;
         });
@@ -241,7 +242,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
           savedCents: 0,
           allocationCents: 0,
           vaultId: input.vaultId,
-          createdAt: new Date().toISOString(),
+          createdAt: now().toISOString(),
         };
         let next: AppState = { ...d, goals: [...d.goals, goal] };
         const plan = input.startingCents > 0 ? planDeposit(next, id, input.startingCents) : null;
@@ -327,7 +328,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       triggerRule(ruleId) {
         const before = get().data;
         const rule = before.rules.find((r) => r.id === ruleId);
-        const next = planTrigger(before, ruleId, new Date());
+        const next = planTrigger(before, ruleId, now());
         if (!rule || !next) return false;
         const moved = next.rules.find((r) => r.id === ruleId)!.movedCents - rule.movedCents;
         let toast: string;
@@ -389,7 +390,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       resetDemo() {
-        set({ data: createSeedState(new Date()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId, resetId: get().ui.resetId + 1 } });
+        set({ data: createSeedState(now()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId, resetId: get().ui.resetId + 1 } });
         saveState(safeLocalStorage(), get().data);
       },
 
@@ -435,7 +436,7 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
   });
 }
 
-export const appStore = createAppStore(loadState(safeLocalStorage(), new Date()));
+export const appStore = createAppStore(loadState(safeLocalStorage(), now()));
 
 const SAVE_DEBOUNCE_MS = 250;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -461,7 +462,7 @@ export function useApp<T>(selector: (s: AppStore) => T): T {
   return useStore(appStore, selector);
 }
 
+/** The model for the current data and local day. Every caller shares one computation (architecture P3). */
 export function useModel(): Model {
-  const data = useApp((s) => s.data);
-  return useMemo(() => computeModel(data, new Date()), [data]);
+  return modelFor(useApp((s) => s.data), useToday());
 }

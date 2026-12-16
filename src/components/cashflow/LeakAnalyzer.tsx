@@ -7,6 +7,8 @@ import { pendingRoundUp, ruleMatches } from '../../lib/rules';
 import type { LedgerItem, SavingsRule } from '../../lib/types';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
+import { useToday } from '../../state/clock';
+import { modelFor } from '../../state/model';
 import { Card } from '../ui/Card';
 import { RulesPanel, useChipFlights } from './RulesPanel';
 import { SkipButton } from './SkipButton';
@@ -21,7 +23,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visi
 export function LeakAnalyzer() {
   const data = useApp((s) => s.data);
   const [filter, setFilter] = useState<Filter>('all');
-  const now = useMemo(() => new Date(), []);
+  const now = useToday();
   const counterRef = useRef<HTMLDivElement>(null);
   const { fly, layer, held } = useChipFlights();
 
@@ -50,7 +52,7 @@ export function LeakAnalyzer() {
       ...(once ? [`${formatMoney(once)} once`] : []),
     ];
     const none = computeModel({ ...data, redirectedIds: [] }, now).goals.find((g) => g.isPrimary);
-    const cur = computeModel(data, now).goals.find((g) => g.isPrimary);
+    const cur = modelFor(data, now).goals.find((g) => g.isPrimary);
     const gain = none && cur && Number.isFinite(none.etaDays) && Number.isFinite(cur.etaDays) ? Math.round(none.etaDays - cur.etaDays) : 0;
     return `Redirecting ${parts.join(' and ')} brings ${primary.shortName} ${formatDays(gain)} sooner.`;
   }, [data, primary, redirected.length, monthly, once, now]);
