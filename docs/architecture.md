@@ -312,19 +312,19 @@ gains what it needs.
 
 ## Conformance on 2026-12-16, after the fixes
 
-Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan. ✓ follows, ~ partly.
+Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and updated at `c157fbe` after the final review's fixes. ✓ follows, ~ partly.
 
 | Principle | Status | Evidence |
 |---|---|---|
 | P1 Money has one source | ~ | Deviation 1 closed. Deviation 10 is open. |
 | P2 One write path | ✓ | The 8 deciding actions call `src/lib/transitions.ts` (11 tests); the 16 earlier store tests pass unchanged |
-| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 132 tests pass in UTC and in Asia/Colombo |
+| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day; store actions pass it to transitions, and a spy test counts one `computeModel` run per action. The shared tick checks the day, so a laptop that wakes past midnight moves to the new day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 137 tests pass in UTC and in Asia/Colombo |
 | P4 Stored data is untrusted | ✓ | Backup and restore run through `migrateState`; download asks for `navigator.storage.persist()` |
 | P5 Motion is presentation only | ✓ | Unchanged |
 | P6 Idle means idle | ~ | The shared tick fires 0 times in 3 s while paused. Deviation 11 is open. |
 | P7 Reachable, announced, reversible | ~ | VoiceOver walk stays with the owner. The new footer controls are in the keyboard map and the browser walk |
 | P8 Failure has a designed screen | ✓ | `RootBoundary` and one `SectionBoundary` per section, 4 tests |
-| P9 First load has a budget | ✓ | 236.3 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
+| P9 First load has a budget | ✓ | 236.4 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
 | P10 Nothing leaves the browser | ✓ | 0 requests after load in both themes; a backup is a local download |
 | P11 Measured and gated | ✓ | `.github/workflows/ci.yml` runs on GitHub; all 5 runs from `f08c6b6` to `a86fa8e` passed, in about 4 minutes each |
 
@@ -345,6 +345,25 @@ Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan. ✓
     `ScrollTrigger.config({ syncInterval })` can slow the interval but not stop
     it. Fix: raise `syncInterval`, then check that the scroll scrubs still follow
     programmatic scrolls.
+
+**Final review** (Opus, after Task 9): 0 critical, 8 minor. Five were re-graded
+to important by their effect and fixed in `c157fbe`, each with a test that failed
+first:
+
+- A short touch slide swallowed the next tap or Enter on the vault. The flag now
+  clears on every press and key.
+- A restore kept the routing canvas's old baseline. A restore and its Undo now
+  start a new baseline.
+- The day changed only on focus or visibility events. The shared tick now checks
+  the day, so a laptop that wakes past midnight moves to the new day.
+- `rebalance` and `assignUnassigned` ran `computeModel` twice. They now reuse
+  the cached model (P3).
+- The light slide knob was 2.4:1 on its track. A 1 px `accent` rim makes it
+  5.1:1 (WCAG 1.4.11).
+
+Three minors stay open: `SectionBoundary` never retries after Undo,
+`RootBoundary` sits inside `App` below the motion hooks, and `check:budget`
+passes an empty file list.
 
 ## Conformance on 2026-12-16, before the fixes
 
