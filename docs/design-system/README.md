@@ -17,7 +17,7 @@ Fluff Fund is a private reserve planner for one person, with every amount in Sri
 | Palette classes | No Tailwind palette colours (`text-red-500`, `bg-white`). |
 | Icons | Every Lucide icon sets `strokeWidth={1.5}`. |
 
-Off-scale uses that existed on 16 Dec 2026 are listed in `scripts/design-baseline.json`: 27 values, 54 uses. A count there may fall and may never rise. A value not in the baseline fails. After a cleanup, `node scripts/check-design.mjs --update` lowers the baseline.
+Off-scale uses that existed on 16 Dec 2026 are listed in `scripts/design-baseline.json`: 23 values, 46 uses (27 and 54 before the wax seal left). A count there may fall and may never rise. A value not in the baseline fails. After a cleanup, `node scripts/check-design.mjs --update` lowers the baseline.
 
 To change the system, edit `tokens.json` and `src/index.css` in the same commit, then republish the design system page.
 
@@ -101,16 +101,19 @@ The scale has 15 styles in three groups: Display (72, 64, 52, 44, 34, 26, 22 px)
 - Focus is a 2 px `accent` outline at 3 px offset on every control: `focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent`.
 - Outcomes are announced through the store's `announce()` in a polite live region.
 - WCAG 2.2 AA in both themes: contrast above, 44 px targets, reflow at 320 px, full keyboard paths. `scripts/shoot.mjs` checks these with axe.
+- Anything dragged also works with single taps and the keyboard (WCAG 2.5.7). A sealed vault breaks with a full slide of its knob, or with a tap, Enter or Space and then a confirm.
+- In Windows high contrast mode the slide track and knob gain a 1 px border, since fills are removed.
+- The slide knob is `accent-fill` on `plate`: 7.4:1 dark, 2.4:1 light. Its lock glyph in `on-accent` identifies it in light. The 16 Dec 2026 restyle in the design-system artifact raises the light pair to 3.0:1.
 
 ## Recorded deviations
 
 These are in `scripts/design-baseline.json` and may only shrink:
 
-- Hover fills use fg/5 in 11 places and fg/8 in 1. The rule is fg/6.
-- 11 font sizes sit off the scale: 9, 10, 17, 18, 20, 24, 27, 28, 30, 36 and 40 px, 18 uses in all.
+- Hover fills use fg/5 in 9 places and fg/8 in 1. The rule is fg/6.
+- 10 font sizes sit off the scale: 9, 10, 17, 18, 20, 27, 28, 30, 36 and 40 px, 17 uses in all.
 - Radii of 2, 3 and 4 px appear 8 times.
-- 8 alpha steps sit off the scale: fg/0, 3, 4, 14, 20, 25, 30 and 55, 12 uses.
-- The vault wax seal paints 3 raw colours (`#FFB27A`, `#A3410A`, `#3D1503`) in 4 places. A seal is an object, so a token may not fit; decide before adding more.
+- 8 alpha steps sit off the scale: fg/0, 3, 4, 14, 20, 25, 30 and 55, 11 uses.
+- No raw colours remain. The wax seal's 3 (`#FFB27A`, `#A3410A`, `#3D1503`) left with it on 16 Dec 2026; the slide control uses `accent-fill`.
 
 ## Not synced
 

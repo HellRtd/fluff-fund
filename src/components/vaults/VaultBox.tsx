@@ -7,9 +7,8 @@ import type { Goal, Vault } from '../../lib/types';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
-import { HoldToBreak } from './HoldToBreak';
 import { InterestTicker, useInterestReading } from './InterestTicker';
-import { WaxSeal } from './WaxSeal';
+import { SlideToRelease } from './SlideToRelease';
 
 const SHADE_PCT = [100, 72, 50, 34, 22, 14, 10, 8];
 const shade = (i: number) =>
@@ -31,12 +30,12 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
   const reading = useInterestReading(totalCents, vault.apyBps);
   const drawerId = `vault-drawer-${vault.id}`;
 
-  // After the control swaps (Seal vault <-> hold button), keep keyboard focus on the new control.
+  // After the control swaps (Seal vault <-> slide control), keep keyboard focus on the new control.
   // Runs every render so the flag is spent on the next one, whether or not `sealed` flipped.
   useEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
-    const target = vault.sealed ? sealedRow.current?.querySelector<HTMLButtonElement>('[data-hold] button') : sealButton.current;
+    const target = vault.sealed ? sealedRow.current?.querySelector<HTMLButtonElement>('button[data-release]') : sealButton.current;
     target?.focus();
   });
 
@@ -92,39 +91,32 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
           <span className="sr-only">Interest this month: {reading}</span>
         </div>
 
-        <div ref={sealedRow} className="mt-[18px] grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-3">
+        {/* The control comes before the chevron in the DOM, so Tab follows the row left to right. */}
+        <div ref={sealedRow} className="mt-[18px] flex min-h-16 items-center gap-2.5">
+          {vault.sealed ? (
+            <SlideToRelease name={vault.name} releaseCents={vault.freeCashCents} stamp={stamp} onComplete={unseal} />
+          ) : (
+            <button
+              ref={sealButton}
+              type="button"
+              onClick={seal}
+              className={`h-12 min-w-0 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${FOCUS}`}
+            >
+              Seal vault<span className="sr-only">: {vault.name}</span>
+            </button>
+          )}
           <button
             type="button"
             aria-expanded={open}
             aria-controls={drawerId}
             aria-label={`Show what's inside ${vault.name}`}
             onClick={toggle}
-            className={`col-start-2 row-start-1 grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
+            className={`grid size-12 shrink-0 place-items-center rounded-full border border-control bg-fg/3 hover:bg-fg/5 ${FOCUS}`}
           >
             <motion.span animate={{ rotate: open ? 180 : 0 }} transition={springs.soft} className="grid">
               <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
             </motion.span>
           </button>
-          {vault.sealed ? (
-            <>
-              {/* The seal sits above the hold button, which gets the full row (the chevron precedes it in the DOM, so Tab follows the visual order): at 174 px a shared row wrapped its label. */}
-              <div className="col-start-1 row-start-1 justify-self-start">
-                <WaxSeal stamp={stamp} />
-              </div>
-              <div data-hold className="col-span-2 row-start-2 flex">
-                <HoldToBreak label="Hold to break seal" name={vault.name} onComplete={unseal} />
-              </div>
-            </>
-          ) : (
-            <button
-              ref={sealButton}
-              type="button"
-              onClick={seal}
-              className={`col-start-1 row-start-1 h-12 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${FOCUS}`}
-            >
-              Seal vault<span className="sr-only">: {vault.name}</span>
-            </button>
-          )}
         </div>
       </div>
 

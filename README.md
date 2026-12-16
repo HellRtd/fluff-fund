@@ -13,7 +13,7 @@ The design system is [`docs/design-system/`](docs/design-system/README.md): toke
 - Allocator drawer: new goal form and allocation sliders in steps of Rs 1,000.
 - Leak analyzer: redirect a recurring or one-off expense to the Primary Focus and see the days it saves.
 - Surplus split: how each month's surplus is divided across goals.
-- Vaults: live interest tickers, sealing, and a two-second hold (or Enter and Space, then a confirm) to break a seal.
+- Vaults: live interest tickers, sealing, and a slide (or a tap, Enter or Space, then a confirm) to break a seal and release its free cash.
 - Routing canvas (Cashflow): income flows through draggable split pills to your goals, and each goal's date updates as you drag.
 - Unassigned Cash pill and tradeoff rebalancer: assign leftover surplus to a goal, or pull a monthly amount from a lower-priority goal and see both dates move.
 - Monthly pacing and auto-rollover (Overview): spending against the month's pace, with an optional sweep of the unspent buffer to the Primary Focus.
@@ -75,7 +75,7 @@ The target is WCAG 2.2 AA in both themes. Axe-core reports no violations for the
 | Skip button ("+ Rs 1,500") | per impulse row with a matching rule, before Redirect | Move the rule's amount to the Primary Focus, toast with Undo, announce it | none | none |
 | Rule switch, Trigger rule now, Delete | Savings rules, per rule | Switch the rule; sweep the round-ups with Undo (focus moves to the rule's switch); Delete opens an inline confirm, focus "Keep" | none | none |
 | Add a rule form | Savings rules, after the last rule | Opens the form, focus the rule type; an invalid submit focuses the first named error; Add rule closes it and refocuses "Add a rule" | none | Rule type: Left and right |
-| Vault chevron | per vault, before the hold button | Open or close its drawer | none | none |
-| Hold to break seal | per sealed vault, after the chevron | Open confirm, focus "Break seal" | Cancel confirm | none |
+| Slide to release | per sealed vault, before the chevron | Open confirm, focus "Break seal" | Cancel confirm | none |
+| Vault chevron | per vault, after the seal control | Open or close its drawer | none | none |
 | Toast: Undo, Dismiss | after the footer, before the drawer; reachable only while a toast shows | Undo restores the change; Dismiss closes. A later change removes a toast's Undo | none | none |
 | Drawer | modal | none | Close, return focus | Tabs: Left and right |

@@ -41,7 +41,7 @@ const SECTIONS = [
     name: 'Vaults',
     title: 'Vaults',
     intro:
-      'Where the money actually sleeps. Seal a vault to keep its cash out of what is safe to spend. Breaking a seal takes a two-second hold.',
+      'Where the money actually sleeps. Seal a vault to keep its cash out of what is safe to spend. To break a seal, slide it all the way across.',
   },
 ];
 

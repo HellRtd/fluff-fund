@@ -15,7 +15,7 @@ The app is a showcase piece built to Awwwards Site of the Day craft standards. I
 | Allocator drawer | New goal form and monthly allocation sliders in steps of Rs 1,000 |
 | Cashflow | Routing canvas, leak analyzer, surplus split and savings rules |
 | Overview | Monthly pacing card with optional auto-sweep of the unspent buffer |
-| Vaults | Interest tickers, wax seals, hold to break a seal |
+| Vaults | Interest tickers, seals, slide to release a seal |
 
 The goals are consistent money math across every module, full persistence, 320 px to 1440 px layouts, and WCAG 2.2 AA in dark and light themes.
 
@@ -153,7 +153,7 @@ The page runs top to bottom as header, Overview, Purchase targets, Cashflow, Vau
 | Leak analyzer (Cashflow) | `cashflow/LeakAnalyzer`, `SkipButton` | Ledger with filters. Redirect a subscription or a one-off buy to the primary goal and see the days saved |
 | Savings rules (Cashflow) | `cashflow/RulesPanel`, `RuleForm` | Skip and round-up rules, Trigger rule now, add or delete a rule, at most 8 rules |
 | Surplus split (Cashflow) | `cashflow/SurplusSplit` | Bar showing how each month's surplus divides across goals |
-| Vaults | `vaults/VaultWall`, `VaultBox`, `InterestTicker`, `WaxSeal`, `HoldToBreak` | Four vaults with live interest. A sealed vault needs a 2 second hold, or Enter then a confirm, to break its seal |
+| Vaults | `vaults/VaultWall`, `VaultBox`, `InterestTicker`, `SlideToRelease` | Four vaults with live interest. A sealed vault needs a full slide, or a tap or Enter then a confirm, to break its seal |
 | Shared UI | `ui/Announcer`, `Toasts`, `SkipLink`, `Card`, `SectionHeader`, `effects/NoiseOverlay` | Screen reader announcements, Undo toasts, film grain, pointer spotlight on card borders |
 
 Every money change goes through `src/state/store.ts`, a zustand store. Actions that move money (quick-fund, redirect, skip rule, round-up sweep) add a toast with Undo. Any later change removes Undo from older toasts, so Undo never reverses a newer change.
@@ -195,7 +195,7 @@ The target is WCAG 2.2 AA in both themes. axe-core reports 0 violations for the 
 | One polite live region fed by `announce()` in the store | `ui/Announcer.tsx` | 4.1.3 Status messages |
 | Undo on every money change; confirms stay armed until focus leaves or Esc | `ui/Toasts.tsx`, goal and rule confirms | 3.3.4 Error prevention |
 | Pause live figures stops tickers, pulses and shimmer | Hero, `ui.livePaused` | 2.2.2 Pause, stop, hide |
-| − and + buttons beside every draggable pill; Enter then a confirm in place of the 2 second hold | Routing canvas, vaults | 2.5.7 Dragging movements |
+| − and + buttons beside every draggable pill; a tap, Enter or Space then a confirm in place of the slide | Routing canvas, vaults | 2.5.7 Dragging movements |
 | 44 px targets for main controls, 32 px minimum for row buttons | All controls | 2.5.8 Target size |
 | Focus trap and focus return in the drawer; focus moves to the next card heading after a delete | `hooks/useFocusTrap.ts`, `goals/focusAfterRemoval.ts` | 2.4.3 Focus order |
 | Charts are `role="img"` with a summary label; the projection chart steps markers with arrow keys | `VelocityChart`, `PacingCard` | 1.1.1 Non-text content |

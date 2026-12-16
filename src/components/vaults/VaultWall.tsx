@@ -9,7 +9,7 @@ export function VaultWall() {
   return (
     <div className="grid grid-cols-12 items-start gap-6">
       {vaults.map((v) => (
-        <div key={v.id} data-rise className="col-span-12 md:col-span-6 lg:col-span-3">
+        <div key={v.id} data-rise className="col-span-12 md:col-span-6 xl:col-span-3">
           <VaultBox vault={v} totalCents={vaultTotals[v.id] ?? 0} goals={goals.filter((g) => g.vaultId === v.id)} />
         </div>
       ))}
