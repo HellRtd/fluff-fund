@@ -72,7 +72,7 @@ The scale has 15 styles in three groups: Display (72, 64, 52, 44, 34, 26, 22 px)
 
 ## Space and shape
 
-- Spacing follows Tailwind's 4 px grid (`space-1` to `space-7`). Cards pad 24 px (`p-6`), large cards 28 px (`p-7`).
+- Spacing follows Tailwind's 4 px grid (`space-1` to `space-7`). Cards pad 24 px (`p-6`), large cards 28 px (`p-7`). Filled buttons pad 18 or 22 px a side, between grid steps; the design check does not cover spacing.
 - Anything pressable is at least 44 by 44 px (`target`).
 - Radius follows hierarchy. The hero card is 32 px, section cards 24 px, vaults and panels 20 px, menus 16 px, inputs and nested groups 12 px, small marks 8 px. Buttons, pills, switches, toasts and the header are fully round.
 
