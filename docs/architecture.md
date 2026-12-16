@@ -65,9 +65,15 @@ is a figure that belongs in `src/lib` with a test.
 
 ### P2. One write path, through pure transitions
 
-**Rule.** Every change to `data` is a store action. The action calls a pure
-transition in `src/lib` shaped `(state, args, now) => AppState | null`, where
-`null` means the change is not allowed now. The store then commits the result
+**Rule.** Every change to `data` is a store action. Every action whose change
+depends on a rule calls a pure transition in `src/lib/transitions.ts`,
+`src/lib/finance.ts` or `src/lib/rules.ts`, shaped
+`(state, args, now) => AppState | null`, where `null` means the change is not
+allowed now. A rule here means an eligibility check, a money move, a change to
+more than one collection, or a generated id. Setting one field to a value the
+caller gives may stay in the store: the auto-sweep switch, a vault's seal, a
+rule's switch, or an allocation already clamped by `clampAllocation`. The store
+then commits the result
 through `settle()`, adds the toast and Undo, announces the outcome and schedules
 the save. Components never write `data`.
 
@@ -81,8 +87,8 @@ would replay later ([Growth path](#growth-path)).
 `commitWithToast` settles, toasts and saves. `triggerRule` with `planTrigger`
 has the same shape.
 
-**Check.** Each action in `store.ts` reads as plan, apply, commit. A state
-object built inside the store is a deviation.
+**Check.** Each action in `store.ts` that decides something reads as plan,
+apply, commit. A decision made inside the store is a deviation.
 
 ### P3. The model is derived once per change, from one clock
 
@@ -101,7 +107,9 @@ when it mounts keeps yesterday's date for as long as it stays mounted.
 memoizes per component today; the fix moves that memo to one place, keyed by
 `data` and the local date.
 
-**Check.** One action triggers at most one `computeModel` run. A search for
+**Check.** One action triggers at most one `computeModel` run on the live
+data. What-if variants compute their own: the leak analyzer without redirects,
+and the routing canvas during a drag. A search for
 `new Date()` and `Date.now()` finds them only in the clock module and in write
 stamps.
 
@@ -203,18 +211,24 @@ targets section shows the message.
 
 ### P9. The first load has a budget
 
-**Rule.** The entry JavaScript chunk stays under Vite's 500 kB warning. Parts
-that open on demand or sit below the first screen load with `lazy()` behind their
-own `<Suspense>` placeholder: the allocator drawer, the vaults wall and the
-savings rules form first. A placeholder has the section's own shape and size and
+**Rule.** First-load JavaScript stays under 250 kB gzip. It was measured at
+239 kB at `e05a40c`: react-dom 65.6, framer-motion 60.2, gsap with @gsap/react
+56.0, app code 42.4, locomotive-scroll with lenis 10.4, and the rest 4.5.
+Libraries ship in their own chunks (react, motion, gsap, scroll), so a change to
+app code leaves them cached. Every chunk stays under Vite's 500 kB warning.
+`scripts/bundle-budget.mjs` checks both limits. When a feature would cross the
+budget, `lazy()` is the tool: the part loads behind its own `<Suspense>`
+placeholder. A placeholder has the section's own shape and size and
 holds no figures, so nothing moves when the section arrives. A lazy section that
 uses scroll reveals registers with them after it mounts.
 
-**Why.** Every library and section ships in one 717 kB chunk today, so the first
-screen waits for code it does not show.
+**Why.** One 717 kB chunk makes every visitor download the libraries again
+after any app change. The libraries alone are 567 kB minified, so `lazy()` on
+app sections cannot bring the entry under 500 kB; cached library chunks and a
+gzip budget can be held.
 
-**Check.** `npm run build` prints no chunk-size warning. A new dependency's
-gzip size goes in the commit message that adds it.
+**Check.** `npm run check:budget` passes. A new dependency's gzip size goes in
+the commit message that adds it.
 
 ### P10. Nothing leaves the browser
 
@@ -290,6 +304,7 @@ gains what it needs.
 | A schema library (Zod, Valibot) | The hand-written validator covers version 2 with 7 tests and no dependency | Version 3, or real-data forms, where one schema would type, validate and migrate |
 | React Compiler | The hot path is one memo (P3) | A profile shows re-render cost (P11) |
 | A server-state cache (TanStack Query) | No server state | Sync arrives |
+| Framer Motion's `LazyMotion` with `m` components | Converting every `motion.*` element touches most components, and the budget holds without it | First-load JavaScript nears 250 kB gzip |
 
 ## Conformance on 2026-12-16
 
@@ -313,9 +328,9 @@ Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
 
 1. `HeroCard.tsx` sums interest across vaults itself (line 25), and the hero and
    each vault have separate `InterestTicker` implementations.
-2. `deleteGoal`, `markPurchased`, `toggleRedirect`, `setPrimary` and `addGoal`
-   build the new state inside `store.ts` instead of calling a transition in
-   `src/lib`.
+2. 8 actions decide inside `store.ts`: `setPrimary`, `deleteGoal`,
+   `markPurchased`, `toggleRedirect`, `addGoal`, `assignUnassigned`,
+   `rebalance` and `addRule`.
 3. 10 component files call `useModel()`, and each call runs `computeModel` on
    every change. 4 more component calls run `computeModel` directly.
 4. 18 clock reads sit in 9 component files and the store. `LeakAnalyzer.tsx`
@@ -326,8 +341,12 @@ Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
    skips the write. Five 1 second timers (the hero and 4 vaults) keep running
    while the tab is hidden.
 7. No error boundary anywhere in the tree.
-8. One 717 kB JavaScript chunk; nothing loads with `lazy()`.
+8. One 717 kB chunk holds the libraries and the app, so any app change makes
+   visitors download all of it again. The build warns.
 9. No CI. Every gate runs by hand.
+
+Re-checked on 2026-12-16; see
+`docs/superpowers/plans/2026-12-16-architecture-conformance.md`.
 
 **Suggested order:** 7 (protects every screen, smallest change), 3 and 4
 (correctness after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
@@ -342,7 +361,7 @@ Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
 - [ ] A new animation uses one library per property and stops under reduced motion and pause (P5).
 - [ ] A new timer or observer is created once and stops when paused or hidden (P6).
 - [ ] A new control is in the README keyboard map and the `shoot.mjs` walk, with a 44 px target (P7).
-- [ ] A new section sits inside an error boundary (P8); below the first screen it loads with `lazy()` (P9).
+- [ ] A new section sits inside an error boundary (P8), and `npm run check:budget` still passes (P9).
 - [ ] A new dependency's size is in its commit; the entry chunk stays under budget (P9); it makes no network call (P10).
 - [ ] CI is green (P11).
 
