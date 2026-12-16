@@ -2194,6 +2194,29 @@ async function rulesPass(browser, theme) {
   }
 }
 
+/** P10: after load, using the app sends nothing over the network. Records every request but data: and blob: URLs. */
+async function networkSilencePass(browser, theme) {
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 });
+  const urls = [];
+  page.on('request', (req) => {
+    const u = req.url();
+    if (!u.startsWith('data:') && !u.startsWith('blob:')) urls.push(u);
+  });
+  await page.getByRole('button', { name: /^\+\s*Rs\s*[\d,]+ to / }).first().click();
+  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.waitForTimeout(900);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(1500);
+  console.log(`  network ${theme}: ${urls.length} request(s) after load`);
+  if (urls.length) fail(`${theme}: ${urls.length} request(s) after load: ${urls.join(', ')}`);
+  await context.close();
+}
+
+// SHOOT_QUICK=1 runs the CI group: axe and the first Tab at 1440, axe at 390, reflow at 320, the keyboard
+// walkthrough and network silence, in both themes.
+const QUICK = process.env.SHOOT_QUICK === '1';
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
 // SHOOT_T11=1 runs only the Task 11 groups.
@@ -2204,6 +2227,26 @@ const browser = await chromium.launch();
 try {
   for (const theme of ['dark', 'light']) {
     console.log(`theme ${theme}`);
+
+    if (QUICK) {
+      const desk = await openPage(browser, theme, { width: 1440, height: 900 });
+      await runAxe(desk.page, `${theme} 1440`);
+      await desk.page.evaluate(() => window.scrollTo(0, 0));
+      await desk.page.keyboard.press('Tab');
+      const first = await desk.page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+      console.log(`  first Tab focuses: "${first}"`);
+      if (first !== 'Skip to content') fail(`first Tab focused "${first}"`);
+      await desk.context.close();
+      const mobile = await openPage(browser, theme, { width: 390, height: 844 });
+      await runAxe(mobile.page, `${theme} 390`);
+      await mobile.context.close();
+      const narrow = await openPage(browser, theme, { width: 320, height: 640 });
+      await checkReflow(narrow.page, `${theme} 320px`);
+      await narrow.context.close();
+      await keyboardPass(browser, theme);
+      await networkSilencePass(browser, theme);
+      continue;
+    }
 
     if (!FINAL_ONLY && !T11_ONLY && !T12_ONLY) {
       const desk = await openPage(browser, theme, { width: 1440, height: 900 });
