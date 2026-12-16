@@ -4,6 +4,8 @@ Fluff Fund is a single-page personal-finance app that tracks a private reserve i
 
 For setup, architecture, the money model, decisions and open items, read the handover in [`docs/handover/`](docs/handover/README.md). The rules every change follows are in [`docs/architecture.md`](docs/architecture.md).
 
+The design system is [`docs/design-system/`](docs/design-system/README.md): tokens, type, colour and component rules. `npm run check:design` fails on any colour, size, radius or icon stroke outside it.
+
 ## Features
 
 - Hero total with odometer figures, a keyboard-steppable projection chart and a "Pause live figures" button.

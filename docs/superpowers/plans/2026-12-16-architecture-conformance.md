@@ -109,7 +109,7 @@ test('root fallback resets demo data on the second press', async () => {
 - [ ] **Step 3: Run the tests.** `npx vitest run src/components/ui/boundaries.test.tsx` fails because the modules are missing.
 - [ ] **Step 4: Implement both boundaries.** The fallback card matches the section cards: radius 24 px, `bg-surface`, the hairline border, a min height of 160 px and a 44 px Reload button.
 - [ ] **Step 5: Wrap the app.** In `src/App.tsx`, `RootBoundary` goes directly inside `MotionConfig`, around everything else. Each `SectionBoundary` sits inside its `<section>`, after `SectionHeader`, so the frame stays visible. The names are "Header" (`<Header />`), "Overview" (`<HeroCard>` and its children), "Purchase targets", "Cashflow", "Vaults", "Allocator drawer" and "Notifications" (`<Toasts />`).
-- [ ] **Step 6: Verify.** `npm test` passes (83 tests) and `npm run build` passes.
+- [ ] **Step 6: Verify.** `npm test` passes (91 tests) and `npm run build` passes.
 - [ ] **Step 7: Commit.** Message: "fix: contain render errors to their section with a designed fallback".
 
 ### Task 3: One clock and one model (P3, deviations 3 and 4)
@@ -216,7 +216,7 @@ test('modelFor recomputes on a new day and for new data', () => {
 **Interfaces:**
 - Produces:
   - `SHOOT_QUICK=1` runs, for each theme: `openPage` at 1440 with axe and the first-Tab check, axe at 390, `checkReflow` at 320, `keyboardPass`, and the new `networkSilencePass`.
-  - npm scripts `check:contrast` (`node scripts/contrast.mjs`) and `check:browser` (`node scripts/shoot.mjs`).
+  - npm scripts `check:contrast` (`node scripts/contrast.mjs`) and `check:browser` (`node scripts/shoot.mjs`). CI also runs `check:design`, added on 2026-12-16 with `docs/design-system/`.
 
 - [ ] **Step 1: Add Playwright.** Run `npm i -D playwright@1.63.0`, with the exact version and no `^`. Do not run `playwright install` in the container.
 - [ ] **Step 2: Write `networkSilencePass(browser, theme)`.** It opens the page at 1440 and waits for the existing settle. Then it records `page.on('request')` URLs, skipping `data:` and `blob:`. It quick-funds once, opens and closes the drawer, scrolls to the footer and waits 1500 ms. It calls `fail(\`${theme}: ${n} request(s) after load: ${urls}\`)` when any URL was recorded.
@@ -241,6 +241,7 @@ jobs:
       - run: TZ=Asia/Colombo npm test
       - run: npm run build
       - run: npm run check:contrast
+      - run: npm run check:design
       - run: npx playwright install --with-deps chromium
       - run: |
           npm run preview -- --port 4173 --strictPort &
