@@ -1,26 +1,25 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import {
-  applyDeposit,
-  applyFundedRules,
-  clampAllocation,
-  computeModel,
-  deriveShortName,
-  MAX_ACTIVE_GOALS,
-  planDeposit,
-  surplusCents,
-  trimAllocations,
-} from '../lib/finance';
+import { applyDeposit, applyFundedRules, clampAllocation, computeModel, planDeposit } from '../lib/finance';
 import { formatDate } from '../lib/dates';
 import { formatMoney, type Cents } from '../lib/money';
-import { MAX_RULES, planTrigger, validateRule, type NewRuleInput } from '../lib/rules';
+import { planTrigger, type NewRuleInput } from '../lib/rules';
 import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
-import { tradeoffDonors } from '../lib/tradeoff';
+import {
+  assignUnassignedTo,
+  createGoal,
+  createRule,
+  moveAllocation,
+  purchaseGoal,
+  removeGoal,
+  setPrimaryGoal,
+  toggleRedirectItem,
+} from '../lib/transitions';
 import { createSeedState } from '../lib/seed';
 import { now, useToday } from './clock';
 import { modelFor } from './model';
 import { loadState, safeLocalStorage, saveState } from '../lib/storage';
-import type { AppState, Goal, Model, NewGoalInput } from '../lib/types';
+import type { AppState, Model, NewGoalInput } from '../lib/types';
 
 export interface UiState {
   drawer: { open: boolean; tab: 'allocate' | 'new'; focusGoalId: string | null };
@@ -91,27 +90,6 @@ const initialUi = (): UiState => ({
   resetId: 0,
 });
 
-function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'goal';
-}
-
-function uniqueRuleId(taken: ReadonlySet<string>, label: string): string {
-  const base = `rule-${slugify(label)}`;
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
-}
-
-function uniqueGoalId(goals: readonly Goal[], name: string): string {
-  const base = slugify(name);
-  const taken = new Set(goals.map((g) => g.id));
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
-}
-
 export function createAppStore(initial: AppState): StoreApi<AppStore> {
   let toastSeq = 0;
 
@@ -157,11 +135,8 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       setPrimary(goalId) {
-        const d = get().data;
-        if (goalId === null || goalId === d.primaryGoalId) return commit({ ...d, primaryGoalId: null });
-        const goal = d.goals.find((g) => g.id === goalId);
-        if (!goal || goal.savedCents >= goal.targetCents) return;
-        commit({ ...d, primaryGoalId: goalId });
+        const next = setPrimaryGoal(get().data, goalId);
+        if (next) commit(next);
       },
 
       setAllocation(goalId, cents) {
@@ -193,30 +168,19 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
 
       assignUnassigned(goalId) {
         const d = get().data;
-        const goal = d.goals.find((g) => g.id === goalId);
-        if (!goal || goal.savedCents >= goal.targetCents) return;
-        const cents = Math.max(0, computeModel(d, now()).leftoverCents);
-        if (cents <= 0) return;
-        commitAndAnnounce(
-          { ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: g.allocationCents + cents } : g)) },
-          () => `${formatMoney(cents)} a month assigned to ${goal.shortName}.`,
-        );
+        const result = assignUnassignedTo(d, goalId, now());
+        if (!result) return;
+        const goal = d.goals.find((g) => g.id === goalId)!;
+        commitAndAnnounce(result.state, () => `${formatMoney(result.cents)} a month assigned to ${goal.shortName}.`);
       },
 
       rebalance(goalId, donorId, pullCents) {
         const d = get().data;
-        const goal = d.goals.find((g) => g.id === goalId);
-        const donor = d.goals.find((g) => g.id === donorId);
-        if (!goal || !donor || goal.savedCents >= goal.targetCents) return;
-        if (!tradeoffDonors(d, goalId).includes(donorId)) return;
-        if (!Number.isSafeInteger(pullCents) || pullCents <= 0 || pullCents > donor.allocationCents) return;
-        const moved = (g: Goal) =>
-          g.id === goalId
-            ? { ...g, allocationCents: g.allocationCents + pullCents }
-            : g.id === donorId
-              ? { ...g, allocationCents: g.allocationCents - pullCents }
-              : g;
-        commitAndAnnounce({ ...d, goals: d.goals.map(moved) }, (next) => {
+        const moved = moveAllocation(d, goalId, donorId, pullCents);
+        if (!moved) return;
+        const goal = d.goals.find((g) => g.id === goalId)!;
+        const donor = d.goals.find((g) => g.id === donorId)!;
+        commitAndAnnounce(moved, (next) => {
           const eta = computeModel(next, now()).goals.find((g) => g.goal.id === goalId)?.etaDate;
           const when = eta ? `now ${formatDate(eta)}` : 'has no date yet';
           return `Moved ${formatMoney(pullCents)} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`;
@@ -229,89 +193,36 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       addGoal(input) {
-        const d = get().data;
-        const active = d.goals.filter((g) => g.savedCents < g.targetCents).length;
-        if (active >= MAX_ACTIVE_GOALS) return null;
-        const id = uniqueGoalId(d.goals, input.name);
-        const goal: Goal = {
-          id,
-          name: input.name,
-          shortName: deriveShortName(input.name),
-          category: input.category,
-          targetCents: input.targetCents,
-          savedCents: 0,
-          allocationCents: 0,
-          vaultId: input.vaultId,
-          createdAt: now().toISOString(),
-        };
-        let next: AppState = { ...d, goals: [...d.goals, goal] };
-        const plan = input.startingCents > 0 ? planDeposit(next, id, input.startingCents) : null;
-        if (plan) next = applyDeposit(next, id, plan);
-        next = applyFundedRules(next);
-        const allocation = clampAllocation(next, id, input.allocationCents);
-        next = {
-          ...next,
-          goals: next.goals.map((g) => (g.id === id ? { ...g, allocationCents: allocation } : g)),
-        };
-        const created = next.goals.find((g) => g.id === id)!;
-        if (input.makePrimary && created.savedCents < created.targetCents) next = { ...next, primaryGoalId: id };
-        set((s) => ({ data: settle(next), toasts: withoutUndo(s.toasts), ui: { ...s.ui, highlightGoalId: id } }));
+        const created = createGoal(get().data, input, now());
+        if (!created) return null;
+        const { state, id } = created;
+        set((s) => ({ data: settle(state), toasts: withoutUndo(s.toasts), ui: { ...s.ui, highlightGoalId: id } }));
         return id;
       },
 
       deleteGoal(id) {
         const before = get().data;
-        const goal = before.goals.find((g) => g.id === id);
-        if (!goal) return;
-        commitWithToast(
-          {
-            ...before,
-            goals: before.goals.filter((g) => g.id !== id),
-            vaults: before.vaults.map((v) =>
-              v.id === goal.vaultId ? { ...v, freeCashCents: v.freeCashCents + goal.savedCents } : v,
-            ),
-            primaryGoalId: before.primaryGoalId === id ? null : before.primaryGoalId,
-          },
-          `${goal.shortName} deleted.`,
-          before,
-        );
+        const next = removeGoal(before, id);
+        if (!next) return;
+        const goal = before.goals.find((g) => g.id === id)!;
+        commitWithToast(next, `${goal.shortName} deleted.`, before);
       },
 
       markPurchased(id) {
         const before = get().data;
-        const goal = before.goals.find((g) => g.id === id);
-        if (!goal) return;
-        commitWithToast(
-          {
-            ...before,
-            goals: before.goals.filter((g) => g.id !== id),
-            primaryGoalId: before.primaryGoalId === id ? null : before.primaryGoalId,
-          },
-          `${goal.shortName} purchased.`,
-          before,
-        );
+        const next = purchaseGoal(before, id);
+        if (!next) return;
+        const goal = before.goals.find((g) => g.id === id)!;
+        commitWithToast(next, `${goal.shortName} purchased.`, before);
       },
 
       toggleRedirect(itemId) {
-        const d = get().data;
-        if (!d.ledger.some((i) => i.id === itemId)) return false;
-        const on = d.redirectedIds.includes(itemId);
-        if (!on) {
-          if (!d.primaryGoalId) return false;
-          commit({ ...d, redirectedIds: [...d.redirectedIds, itemId] });
-          return true;
-        }
-        const redirectedIds = d.redirectedIds.filter((x) => x !== itemId);
-        const surplus = surplusCents(d, redirectedIds);
-        const allocated = d.goals.reduce((sum, g) => sum + g.allocationCents, 0);
-        // With nothing allocated there is nothing to trim; settle() lowers the buffer instead.
-        if (allocated > 0 && surplus < allocated) {
-          set((s) => ({
-            data: settle({ ...d, redirectedIds, goals: trimAllocations(d.goals, surplus) }),
-            ...toastPatch(s, 'Allocations trimmed to fit your surplus'),
-          }));
+        const result = toggleRedirectItem(get().data, itemId);
+        if (!result) return false;
+        if (result.trimmed) {
+          set((s) => ({ data: settle(result.state), ...toastPatch(s, 'Allocations trimmed to fit your surplus') }));
         } else {
-          commit({ ...d, redirectedIds });
+          commit(result.state);
         }
         return true;
       },
@@ -349,27 +260,10 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       addRule(input) {
-        const d = get().data;
-        if (d.rules.length >= MAX_RULES || Object.keys(validateRule(input, d)).length > 0) return null;
-        const id = uniqueRuleId(new Set(d.rules.map((r) => r.id)), input.label);
-        commit({
-          ...d,
-          rules: [
-            ...d.rules,
-            {
-              id,
-              kind: input.kind,
-              merchant: input.merchant,
-              label: input.label.trim(),
-              amountCents: input.amountCents,
-              targetVaultId: input.kind === 'skip' ? null : input.targetVaultId,
-              enabled: true,
-              sweptIds: [],
-              movedCents: 0,
-            },
-          ],
-        });
-        return id;
+        const created = createRule(get().data, input);
+        if (!created) return null;
+        commit(created.state);
+        return created.id;
       },
 
       toggleRule(id) {
