@@ -31,13 +31,14 @@ npm run build      # type check and production build
 npm run preview    # serve the build on http://localhost:4173
 npm run check:contrast            # contrast table against src/index.css
 npm run check:design              # tokens, type scale, radii and icon strokes
+npm run check:budget              # first-load JavaScript under 250 kB gzip, no file over 500 kB; run after build
 npm run check:browser -- <outDir> # full browser checks; needs the preview server
 SHOOT_QUICK=1 npm run check:browser -- <outDir>   # the quick group CI runs
 ```
 
 `scripts/shoot.mjs` takes screenshots in both themes at 320, 390, 768, 1024 and 1440 px, checks for horizontal overflow and clipped text (also at 400% zoom), runs axe-core for WCAG 2.2 AA in both themes, walks the keyboard table below and exits 1 on any failure. The full run takes about 15 minutes. `SHOOT_QUICK=1` runs a 3 minute group: axe at 1440 and 390 px, reflow at 320 px, the first Tab, the keyboard table, and a check that using the app sends no network request after load.
 
-CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: the unit tests in UTC and in Asia/Colombo, the build, `check:contrast`, `check:design` and the quick browser group. Screenshots are uploaded when a step fails.
+CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: the unit tests in UTC and in Asia/Colombo, the build, `check:budget`, `check:contrast`, `check:design` and the quick browser group. Screenshots are uploaded when a step fails.
 
 ## Your data
 
