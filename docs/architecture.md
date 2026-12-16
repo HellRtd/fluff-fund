@@ -1,0 +1,358 @@
+# Fluff Fund system architecture
+
+Status: **proposed on 2026-12-16.** Once the owner approves it, it binds every
+new figure, store action, stored field, timer, section and dependency. This file
+states the rules the app is built on, names the code that already follows each
+one, and lists where the code does not follow them yet.
+
+The deviations under [Conformance](#conformance-on-2026-12-16) were read from
+the code at commit `7f3dfef` and are recorded here and left as they are. A change that touches
+one of those places brings it into line. New code starts in line.
+
+Folders, components and the data model are described in the handover,
+[docs/handover/README.md](handover/README.md). This file covers rules: where a
+figure comes from, how state changes, what is stored, what runs when nothing
+happens, what a failure looks like, and what leaves the browser.
+
+## The system in one page
+
+Fluff Fund is a React 19 single-page app built by Vite 8 into static files. It
+has no server and makes no network request after it loads. All data lives in the
+browser's localStorage.
+
+```
+Static files from dist/ (any static host; no server)
+  index.html ......... inline script sets data-theme before first paint
+  main.tsx -> App.tsx
+
+  Components (src/components)
+     | read: useModel(), useApp(selector)
+     | user action
+     v
+  Store (src/state/store.ts, zustand)
+     | action -> pure transition in src/lib -> settle()
+     | adds toast, Undo, announcement
+     v
+  Storage (src/lib/storage.ts)
+     | 250 ms after the last change, and on pagehide
+     v
+  localStorage: fluff-fund/state@1, fluff-fund/theme
+
+  Motion (src/motion) animates wrapper elements around components.
+  It never reads or writes money state.
+```
+
+## The principles
+
+Each principle gives the rule, the reason, the code that is the model to copy,
+and how to check a change against it.
+
+### P1. Money has one source
+
+**Rule.** Money is integer cents in `AppState` (Rs 1 = 100). Every figure on
+screen comes from a pure function in `src/lib`. Components format figures with
+`formatMoney` and never add, scale or round cents themselves.
+
+**Why.** The base spec's first goal is that a goal's ETA reads the same on its
+card, in the drawer, on the hero curve and in the leak analyzer. One function per
+figure keeps every copy equal.
+
+**Model.** `computeModel` in `src/lib/finance.ts`, read through `useModel()`.
+`formatMoney` in `src/lib/money.ts`.
+
+**Check.** Search `src/components` for arithmetic on a `Cents` value. Each hit
+is a figure that belongs in `src/lib` with a test.
+
+### P2. One write path, through pure transitions
+
+**Rule.** Every change to `data` is a store action. The action calls a pure
+transition in `src/lib` shaped `(state, args, now) => AppState | null`, where
+`null` means the change is not allowed now. The store then commits the result
+through `settle()`, adds the toast and Undo, announces the outcome and schedules
+the save. Components never write `data`.
+
+**Why.** `settle()` is `withBudgetInLimit(applyFundedRules(data))`. It releases
+the allocation of a funded goal and keeps the discretionary budget inside its
+range. With one write path, no change can skip those rules. Pure transitions run
+in Node tests without React. A list of named actions is also what a sync layer
+would replay later ([Growth path](#growth-path)).
+
+**Model.** `quickFund`: `planDeposit` decides, `applyDeposit` applies,
+`commitWithToast` settles, toasts and saves. `triggerRule` with `planTrigger`
+has the same shape.
+
+**Check.** Each action in `store.ts` reads as plan, apply, commit. A state
+object built inside the store is a deviation.
+
+### P3. The model is derived once per change, from one clock
+
+**Rule.** `computeModel(data, now)` runs once per change of `data` or of the
+local date, and every component reads that one result. The UI reads the time
+through one clock module: `useToday()`, a date that changes at local midnight,
+for figures, and one shared 1 second tick for the live tickers. Code in
+`src/lib` never reads the clock; it takes `now` as an argument. Writes may stamp
+the time (a goal's `createdAt`, the seed).
+
+**Why.** Two components that compute with different `now` values can show
+different dates for the same goal after midnight. A component that fixes `now`
+when it mounts keeps yesterday's date for as long as it stays mounted.
+
+**Model.** Every function in `src/lib` already takes `now`. `useModel()`
+memoizes per component today; the fix moves that memo to one place, keyed by
+`data` and the local date.
+
+**Check.** One action triggers at most one `computeModel` run. A search for
+`new Date()` and `Date.now()` finds them only in the clock module and in write
+stamps.
+
+### P4. Stored data is untrusted input
+
+**Rule.** Everything read from storage is validated field by field before use.
+Each change of shape bumps `AppState.version` and adds a migration from the
+previous version. The key `fluff-fund/state@1` never changes. Anything that fails
+validation falls back to the seed, and loading never throws. Saving is debounced
+by 250 ms and flushed on `pagehide`. A full or blocked store leaves the session
+working, unsaved. Each concern has its own key: state, theme, and the intro's
+session flag.
+
+**Why.** Data written by an older build, another tab or a person in DevTools
+reaches the same code as fresh seed data. The move from version 1 to version 2
+on 2026-12-11 kept every saved state.
+
+**Model.** `loadState`, `migrateState` and `saveState` in
+`src/lib/storage.ts`, with 7 tests.
+
+**Backup.** Browser storage can disappear. Safari's tracking prevention deletes
+script-written storage for a site after 7 days of Safari use without a visit to
+it (WebKit, since 2020), and a person can clear site data. A "Download backup"
+and "Restore backup" pair, a JSON file read through the same validator, makes
+that loss recoverable. A `navigator.storage.persist()` request asks the browser
+to keep the data.
+
+**Check.** A test per version loads a saved state of that version. A stored
+value of the wrong type loads the seed and shows no error.
+
+### P5. Motion is presentation only
+
+**Rule.** Animation never holds or changes money state. GSAP runs the intro,
+the opening timeline and scroll-linked motion on wrapper elements (`[data-rise]`,
+`[data-anim]`). Locomotive Scroll runs smooth scrolling on GSAP's ticker. Framer
+Motion runs responses to input. CSS keyframes run the ambient pulses. No element
+gets two libraries on one property. Under reduced motion every element shows in
+its final state, and `ui.livePaused` stops the tickers, pulses and shimmer.
+
+**Why.** Two libraries on one property fight each frame. WCAG 2.2.2 requires a
+way to stop moving content, and 2.3.3 covers motion from interaction.
+
+**Model.** `src/motion/`, and the motion table in spec section 11.6
+(`docs/superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md`).
+
+**Check.** A Framer `motion.*` element never carries `data-rise` or
+`data-anim`. The reduced-motion group in `scripts/shoot.mjs` passes.
+
+### P6. Idle means idle
+
+**Rule.** With nothing changing, the only work is the 1 second interest tick.
+It stops while live figures are paused and while the tab is hidden. A per-second
+figure writes to its own text node and never re-renders React. An observer is
+created once per element and reacts only to a real change.
+
+**Why.** The base spec names per-second tickers that re-render the whole tree as
+an anti-goal. A loop of updates, such as an observer and a layout effect that
+reset each other, also starves React transitions.
+
+**Model.** The hero's interest ticker in `HeroCard.tsx`: one interval, cleared
+while paused, writing `textContent`.
+
+**Check.** Pause live figures and leave the page for 3 seconds with the
+Performance panel recording. No timer or observer callback runs.
+
+### P7. Every action is reachable, announced and reversible
+
+**Rule.** The target is WCAG 2.2 AA in both themes. Every control is in the
+README keyboard map, which `shoot.mjs` walks. Outcomes are announced through the
+one live region (`announce()` in the store). Money moves (deposits, deletes,
+purchases, rule triggers) carry Undo. Toggles switch back in place. A later
+change removes Undo from older toasts. Every drag has a button alternative.
+
+**Model.** `ui/Announcer.tsx`, `withoutUndo` in the store, and the − and +
+buttons beside each split pill.
+
+**Check.** `shoot.mjs` reports 0 axe violations and a passing keyboard walk. A
+VoiceOver walk runs before a release.
+
+### P8. Failure has a designed screen
+
+**Rule.** Each failure shows what happened and what to do next.
+
+| Failure | Screen |
+|---|---|
+| Storage blocked or full | The session keeps working, unsaved |
+| Stored data invalid | The seed loads |
+| A section throws while rendering | That section reads "This section could not be drawn" with a Reload button; the rest of the page keeps working |
+| Anything else throws while rendering | A root boundary offers Reload and Reset demo data |
+
+**Why.** React removes the whole tree after an uncaught render error, so one bad
+goal record would blank the page.
+
+**Model.** `loadState`'s fallback to the seed is the pattern for data. No error
+boundary exists yet.
+
+**Check.** In a development build, throw from one goal card. Only the Purchase
+targets section shows the message.
+
+### P9. The first load has a budget
+
+**Rule.** The entry JavaScript chunk stays under Vite's 500 kB warning. Parts
+that open on demand or sit below the first screen load with `lazy()` behind their
+own `<Suspense>` placeholder: the allocator drawer, the vaults wall and the
+savings rules form first. A placeholder has the section's own shape and size and
+holds no figures, so nothing moves when the section arrives. A lazy section that
+uses scroll reveals registers with them after it mounts.
+
+**Why.** Every library and section ships in one 717 kB chunk today, so the first
+screen waits for code it does not show.
+
+**Check.** `npm run build` prints no chunk-size warning. A new dependency's
+gzip size goes in the commit message that adds it.
+
+### P10. Nothing leaves the browser
+
+**Rule.** After it loads, the app makes no network request: no analytics, no
+error reporting service, no remote fonts or images. Fonts ship with the build
+through Fontsource. Errors caught by P8's boundaries go to the browser console
+with the section's name. Any outbound call is an owner decision, recorded in this
+file before it ships.
+
+**Why.** The README promises that data stays in the browser and nothing is sent
+anywhere. The data is personal finance.
+
+**Check.** Load the production build with the Network panel open, then use every
+section. After the first load, no request appears. `shoot.mjs` can assert the
+same by recording requests after load.
+
+### P11. Every claim is measured and gated
+
+**Rule.** Every push runs the gates in CI: `npm test`, `npm run build`,
+`node scripts/contrast.mjs` (exits 1 on a failing pair) and a quick `shoot.mjs`
+group (axe in both themes, overflow at 320 px, the keyboard walk). A speed or
+size claim is measured on a production build, and the number goes into the
+commit or doc that makes the claim.
+
+**Why.** Every gate runs by hand today, and a full `shoot.mjs` run takes over 10
+minutes, so a skipped run goes unnoticed.
+
+**Model.** The 4 gates that passed at `1d7c9de`: 79 of 79 tests, the build, the
+browser script and 28 of 28 contrast pairs.
+
+**Check.** The GitHub Actions run for the commit is green.
+
+## What does not apply yet
+
+Rules written for server-rendered apps have nothing to act on here, because
+Fluff Fund has one page, no server and no backend. Each applies once the app
+gains what it needs.
+
+| Rule from server-rendered apps | Why not now | Applies when |
+|---|---|---|
+| The URL is the only contract between pages | One page; state is in storage | Routes or shareable links arrive. Links then carry ids, such as a goal id, and never figures |
+| Start every backend call at the top of the request | No backend calls | A backend exists |
+| Stream each section from the server | No server render | P9's lazy sections already follow its placeholder rule |
+| One authoritative source prices | The device's own state is the only copy | Sync arrives, and the owner decides which copy wins |
+| Server memory keeps answers briefly | No server | A backend exists |
+| Server actions and the router queue | No server actions | A backend exists |
+
+## Growth path
+
+1. **Deploy.** Static files suit GitHub Pages, Vercel or Netlify. A sub-path
+   needs Vite's `base` setting. Hashed assets get a long cache; `index.html` gets
+   none. A web app manifest and a service worker make the app installable and
+   usable offline, and Safari exempts Home Screen web apps from its 7-day storage
+   deletion.
+2. **Real data entry.** Forms for income, fixed costs and the ledger validate
+   with the same field rules as storage (P4), and each edit is a store action
+   (P2).
+3. **Several devices.** The device stays the primary copy, which is the
+   local-first model. A sync engine sits behind the store and replays P2's named
+   actions. Conflict rules, accounts and encryption are owner decisions before
+   any build. The rules in [What does not apply yet](#what-does-not-apply-yet)
+   start to apply here.
+4. **More data.** Imported statements could outgrow localStorage, which holds
+   about 5 MB per site. IndexedDB then replaces it behind the same `loadState`
+   and `saveState` functions.
+
+## Rejected alternatives
+
+| Option | Why not now | Revisit when |
+|---|---|---|
+| Next.js or another server-rendered framework | No server data to render; static files need no server to run | A backend or per-goal shareable pages arrive |
+| IndexedDB | The whole state is a few kB, and localStorage is simple and synchronous | Data nears 1 MB or needs history |
+| A schema library (Zod, Valibot) | The hand-written validator covers version 2 with 7 tests and no dependency | Version 3, or real-data forms, where one schema would type, validate and migrate |
+| React Compiler | The hot path is one memo (P3) | A profile shows re-render cost (P11) |
+| A server-state cache (TanStack Query) | No server state | Sync arrives |
+
+## Conformance on 2026-12-16
+
+Read from the code at `7f3dfef`. ✓ follows, ~ partly, ✗ does not.
+
+| Principle | Status | Where it falls short |
+|---|---|---|
+| P1 Money has one source | ~ | Deviation 1 |
+| P2 One write path | ~ | Deviation 2 |
+| P3 Derived once, one clock | ✗ | Deviations 3 and 4 |
+| P4 Stored data is untrusted | ~ | Deviation 5 |
+| P5 Motion is presentation only | ✓ | |
+| P6 Idle means idle | ~ | Deviation 6 |
+| P7 Reachable, announced, reversible | ~ | VoiceOver walk not yet done |
+| P8 Failure has a designed screen | ✗ | Deviation 7 |
+| P9 First load has a budget | ✗ | Deviation 8 |
+| P10 Nothing leaves the browser | ✓ | No request found in `src` |
+| P11 Measured and gated | ✗ | Deviation 9 |
+
+**Deviations** (recorded, still open):
+
+1. `HeroCard.tsx` sums interest across vaults itself (line 25), and the hero and
+   each vault have separate `InterestTicker` implementations.
+2. `deleteGoal`, `markPurchased`, `toggleRedirect`, `setPrimary` and `addGoal`
+   build the new state inside `store.ts` instead of calling a transition in
+   `src/lib`.
+3. 10 component files call `useModel()`, and each call runs `computeModel` on
+   every change. 4 more component calls run `computeModel` directly.
+4. 18 clock reads sit in 9 component files and the store. `LeakAnalyzer.tsx`
+   fixes `now` when it mounts (line 24), so its pending round-ups and days-faster
+   figures keep the old date, and the old month, while the page stays open.
+5. No backup and restore, and no `navigator.storage.persist()` request.
+6. The vault `InterestTicker` keeps its interval running while paused and only
+   skips the write. Five 1 second timers (the hero and 4 vaults) keep running
+   while the tab is hidden.
+7. No error boundary anywhere in the tree.
+8. One 717 kB JavaScript chunk; nothing loads with `lazy()`.
+9. No CI. Every gate runs by hand.
+
+**Suggested order:** 7 (protects every screen, smallest change), 3 and 4
+(correctness after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
+
+## Checklist: adding a figure, an action, a field, a timer or a dependency
+
+- [ ] A new figure is computed in `src/lib` with a test; the component only formats it (P1).
+- [ ] A new action calls a pure transition that returns the state or `null`, and commits through `settle()` (P2).
+- [ ] A money move has Undo; the outcome is announced (P7).
+- [ ] Time comes from the clock module; `src/lib` takes `now` (P3).
+- [ ] A new stored field bumps the version, adds a migration and validation, and has a test with an old saved state (P4).
+- [ ] A new animation uses one library per property and stops under reduced motion and pause (P5).
+- [ ] A new timer or observer is created once and stops when paused or hidden (P6).
+- [ ] A new control is in the README keyboard map and the `shoot.mjs` walk, with a 44 px target (P7).
+- [ ] A new section sits inside an error boundary (P8); below the first screen it loads with `lazy()` (P9).
+- [ ] A new dependency's size is in its commit; the entry chunk stays under budget (P9); it makes no network call (P10).
+- [ ] CI is green (P11).
+
+## Where the detail lives
+
+| Topic | Doc |
+|---|---|
+| Folders, components, data model, seed data, decisions | [handover/README.md](handover/README.md) |
+| Base design: intent, money model, modules, motion, accessibility | [superpowers/specs/2026-12-10-fluff-fund-design.md](superpowers/specs/2026-12-10-fluff-fund-design.md) |
+| The four upgrades: data model v2, routing, tradeoff, pacing, rules | [superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md](superpowers/specs/2026-12-11-fluff-fund-upgrades-design.md) |
+| Build plan, Tasks 1 to 12 | [superpowers/plans/2026-12-10-fluff-fund.md](superpowers/plans/2026-12-10-fluff-fund.md) |
+| Accessibility audit and contrast table | [design/accessibility-audit.md](design/accessibility-audit.md) |
+| Keyboard map and commands | [../README.md](../README.md) |
