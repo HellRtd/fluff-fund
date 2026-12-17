@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { appStore } from '../../state/store';
+import { appStore, useApp } from '../../state/store';
 import { RootBoundary } from './RootBoundary';
 import { SectionBoundary } from './SectionBoundary';
 
@@ -103,4 +103,25 @@ test('root fallback resets demo data on the second press', () => {
   expect(reset).not.toHaveBeenCalled();
   click(button('Click again to reset'));
   expect(reset).toHaveBeenCalledTimes(1);
+});
+
+test('a failed section draws again after Undo of the change that broke it', () => {
+  const before = appStore.getState().data;
+  const Flaky = () => {
+    if (useApp((s) => s.data) !== before) throw new Error('boom');
+    return <p>Drawn</p>;
+  };
+  act(() =>
+    root.render(
+      <SectionBoundary name="Purchase targets">
+        <Flaky />
+      </SectionBoundary>,
+    ),
+  );
+  act(() => {
+    appStore.getState().quickFund('leica', 5000000);
+  });
+  expect(container.textContent).toContain('This section could not be drawn.');
+  act(() => appStore.getState().undoToast(appStore.getState().toasts.at(-1)!.id));
+  expect(container.textContent).toBe('Drawn');
 });

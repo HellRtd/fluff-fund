@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { useApp } from '../../state/store';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
@@ -7,11 +8,30 @@ interface SectionBoundaryProps {
   children: ReactNode;
 }
 
-/** Catches a render error inside one section, so the rest of the page keeps working (architecture P8). */
-export class SectionBoundary extends Component<SectionBoundaryProps, { failed: boolean }> {
-  state = { failed: false };
+interface BoundaryProps extends SectionBoundaryProps {
+  /** The stored data. A failed section tries again when it changes, so Undo of the change that broke it brings it back. */
+  resetKey: unknown;
+}
 
-  static getDerivedStateFromError() {
+interface BoundaryState {
+  failed: boolean;
+  key: unknown;
+}
+
+/** Catches a render error inside one section, so the rest of the page keeps working (architecture P8). */
+export function SectionBoundary(props: SectionBoundaryProps) {
+  return <Boundary {...props} resetKey={useApp((s) => s.data)} />;
+}
+
+class Boundary extends Component<BoundaryProps, BoundaryState> {
+  state: BoundaryState = { failed: false, key: this.props.resetKey };
+
+  // A new key clears the failure before the render; a throw on the same key keeps it, so a broken section draws once per change.
+  static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState): Partial<BoundaryState> | null {
+    return props.resetKey === state.key ? null : { failed: false, key: props.resetKey };
+  }
+
+  static getDerivedStateFromError(): Partial<BoundaryState> {
     return { failed: true };
   }
 
