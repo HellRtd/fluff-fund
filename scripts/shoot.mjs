@@ -2226,6 +2226,18 @@ async function networkSilencePass(browser, theme) {
 // 30 still frames (0.5 s) plus GSAP's 120 frame sleep check (2 s) is 2.5 s at 60 Hz.
 const IDLE_SETTLE_MS = 3000;
 
+/** Init script: counts setInterval fires in __intervalFires and requestAnimationFrame callbacks in __frames. */
+function countCallbacks() {
+  const fires = [];
+  const setInterval = window.setInterval.bind(window);
+  window.__intervalFires = fires;
+  window.setInterval = (fn, ms, ...args) =>
+    setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), fn(...a)) : fn, ms, ...args);
+  const raf = window.requestAnimationFrame.bind(window);
+  window.__frames = 0;
+  window.requestAnimationFrame = (cb) => raf((t) => (window.__frames++, cb(t)));
+}
+
 /**
  * P6: with live figures paused and nothing changing, no interval or frame callback runs. Resumed, only the 1 s tick runs.
  * An init script wraps setInterval and requestAnimationFrame before any app or library code loads, so every one is counted.
@@ -2233,16 +2245,7 @@ const IDLE_SETTLE_MS = 3000;
  */
 async function idlePass(browser, theme) {
   const { context, page } = await freshPage(browser, theme, { width: 1440, height: 900 });
-  await context.addInitScript(() => {
-    const fires = [];
-    const setInterval = window.setInterval.bind(window);
-    window.__intervalFires = fires;
-    window.setInterval = (fn, ms, ...args) =>
-      setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), fn(...a)) : fn, ms, ...args);
-    const raf = window.requestAnimationFrame.bind(window);
-    window.__frames = 0;
-    window.requestAnimationFrame = (cb) => raf((t) => (window.__frames++, cb(t)));
-  });
+  await context.addInitScript(countCallbacks);
   await page.goto(url, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
@@ -2301,6 +2304,36 @@ async function idlePass(browser, theme) {
   console.log(`  idle ${theme}: ${resized} frame(s) in 300 ms after a resize`);
   if (resized < 1) fail(`idle ${theme}: no frame callback in 300 ms after a resize`);
   await context.close();
+
+  // A touch that scrolls nothing leaves Lenis reading 'native'. The render must still sleep.
+  const touch = await freshPage(browser, theme, { width: 390, height: 844 }, { hasTouch: true });
+  await touch.context.addInitScript(countCallbacks);
+  await touch.page.goto(url, { waitUntil: 'load' });
+  await touch.page.evaluate(() => document.fonts.ready);
+  await touch.page.waitForTimeout(SETTLE_MS);
+  await touch.page.getByRole('button', { name: 'Pause live figures' }).click();
+  await touch.page.waitForTimeout(IDLE_SETTLE_MS);
+  const lenisClass = await touch.page.evaluate(() => {
+    const at = (type, y) => {
+      const t = new Touch({ identifier: 1, target: document.body, clientX: 200, clientY: y });
+      const list = type === 'touchend' ? [] : [t];
+      window.dispatchEvent(new TouchEvent(type, { touches: list, targetTouches: list, changedTouches: [t], bubbles: true, cancelable: true }));
+    };
+    at('touchstart', 400);
+    at('touchmove', 500);
+    const cls = document.documentElement.className;
+    at('touchend', 500);
+    return cls;
+  });
+  console.log(`  idle ${theme}: html class after the touchmove: "${lenisClass}"`);
+  if (!lenisClass.includes('lenis-scrolling')) fail(`idle ${theme}: Lenis did not read the synthetic touch (class "${lenisClass}")`);
+  await touch.page.waitForTimeout(IDLE_SETTLE_MS);
+  await touch.page.evaluate(() => (window.__frames = 0));
+  await touch.page.waitForTimeout(3000);
+  const touched = await touch.page.evaluate(() => window.__frames);
+  console.log(`  idle ${theme}: ${touched} frame(s) in 3 s after a touch that scrolled nothing`);
+  if (touched) fail(`idle ${theme}: ${touched} frame callback(s) in 3 s after a touch that scrolled nothing`);
+  await touch.context.close();
 }
 
 async function backupPass(browser, theme) {

@@ -53,12 +53,13 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
       let settle = 0;
       let release = () => {};
       const frame = requestAnimationFrame(() => {
-        // The render leaves the ticker once the page has been still for 30 frames, so GSAP's ticker can sleep too.
+        // The render leaves the ticker once the page has been still for 500 ms, so GSAP's ticker can sleep too.
         // Lenis's clock is zeroed on wake so the first frame after a sleep does not jump to the target.
         let made: LocomotiveScroll;
         const idle = idleTicker(
           gsap.ticker,
-          () => made.lenisInstance?.isScrolling === false,
+          // 'native' counts as still: a touch that scrolls nothing leaves it set, and every native scroll wakes the render anyway.
+          () => made.lenisInstance?.isScrolling !== 'smooth',
           () => {
             if (made.lenisInstance) made.lenisInstance.time = 0;
           },

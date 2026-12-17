@@ -1,5 +1,5 @@
-/** Frames the page must be still before the render leaves the ticker: 0.5 s at 60 Hz, longer than Lenis's 250 ms resize debounce. */
-export const STILL_FRAMES = 30;
+/** Time the page must be still before the render leaves the ticker. It outlasts Lenis's 250 ms resize debounce at any frame rate. */
+export const STILL_MS = 500;
 
 /** The part of gsap.ticker the render runs on. */
 export interface FrameTicker {
@@ -16,16 +16,28 @@ export interface IdleTicker {
   wake(): void;
 }
 
-/** Runs Locomotive's render on the ticker, and takes it off after stillFrames frames with no scroll motion. */
-export function idleTicker(ticker: FrameTicker, isStill: () => boolean, onWake: () => void, stillFrames = STILL_FRAMES): IdleTicker {
+/** Runs Locomotive's render on the ticker, and takes it off after stillMs of frames with no scroll motion. */
+export function idleTicker(
+  ticker: FrameTicker,
+  isStill: () => boolean,
+  onWake: () => void,
+  stillMs = STILL_MS,
+  now: () => number = () => performance.now(),
+): IdleTicker {
   let render: (() => void) | null = null;
   let running = false;
-  let still = 0;
+  // Time of the first still frame in the current run of still frames, or null.
+  let stillSince: number | null = null;
 
   const step = () => {
     render?.();
-    still = isStill() ? still + 1 : 0;
-    if (still >= stillFrames) sleep();
+    if (!isStill()) {
+      stillSince = null;
+      return;
+    }
+    const t = now();
+    stillSince ??= t;
+    if (t - stillSince >= stillMs) sleep();
   };
 
   function sleep() {
@@ -36,7 +48,7 @@ export function idleTicker(ticker: FrameTicker, isStill: () => boolean, onWake: 
 
   const wake = () => {
     if (!render) return;
-    still = 0;
+    stillSince = null;
     if (running) return;
     running = true;
     onWake();
