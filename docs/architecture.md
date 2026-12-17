@@ -328,7 +328,7 @@ Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and
 |---|---|---|
 | P1 Money has one source | ~ | Deviation 1 closed. Deviation 10 is open. |
 | P2 One write path | ✓ | The 8 deciding actions call `src/lib/transitions.ts` (11 tests); the 16 earlier store tests pass unchanged |
-| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day; store actions pass it to transitions, and a spy test counts one `computeModel` run per action. The shared tick checks the day, so a laptop that wakes past midnight moves to the new day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 151 tests pass in UTC and in Asia/Colombo |
+| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day; store actions pass it to transitions, and a spy test counts one `computeModel` run per action. The shared tick checks the day, so a laptop that wakes past midnight moves to the new day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 158 tests pass in UTC and in Asia/Colombo |
 | P4 Stored data is untrusted | ✓ | Backup and restore run through `migrateState`; download asks for `navigator.storage.persist()` |
 | P5 Motion is presentation only | ✓ | Unchanged |
 | P6 Idle means idle | ✓ | 0 interval fires and 0 frame callbacks in 3 s while paused, and 3 of the 1 s tick while running (`shoot.mjs` idle check). Deviation 11 closed in `67bb820`. Deviation 12 closed in `9ca65e7` and `afcdd5c`. |

@@ -33,7 +33,7 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite development server on port 5173 |
-| `npm test` | Vitest unit tests, 27 files, 151 tests |
+| `npm test` | Vitest unit tests, 28 files, 158 tests |
 | `npm run build` | `tsc --noEmit`, then `vite build` into `dist/` |
 | `npm run preview` | Serves `dist/` on http://localhost:4173 |
 | `npm run check:browser -- <outDir>` | `scripts/shoot.mjs`: browser checks against the preview server (Playwright 1.63.0) |
@@ -211,7 +211,7 @@ One check is still manual: a VoiceOver walk on macOS and iOS. It cannot run in t
 
 ## Testing and quality gates
 
-Seven gates passed at `afcdd5c`: 151 of 151 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.8 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
+Seven gates passed at `b152c45`, the last code commit: 158 of 158 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.8 kB gzip, `check:contrast`, `check:design`, and the full browser script (all checks passed). CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
 
 | Test file | Tests | Covers |
 | --- | --- | --- |
@@ -230,7 +230,8 @@ Seven gates passed at `afcdd5c`: 151 of 151 unit tests in UTC and in Asia/Colomb
 | `scripts/bundle-budget.test.mjs` | 7 | First-load file list, gzip total, chunk limits for every chunk, a page with no JavaScript |
 | `src/components/ui/boundaries.test.tsx` | 5 | Section fallback, sibling stays usable, section name logged, root fallback reset, a section draws again after Undo |
 | `src/components/ui/LiveFigure.test.tsx` | 4 | One shared interval, stops while paused and hidden |
-| `src/motion/idleTicker.test.ts` | 8 | The Lenis render leaves the GSAP ticker after 500 ms still and returns on input, resize, page size change and `scrollTo`; stopped and restarted Locomotive |
+| `src/motion/idleTicker.test.ts` | 8 | The sleep and wake rules: the render leaves the ticker after the still time, a moving frame restarts the count, a wake runs it again, destroy and init after destroy, a fast frame rate |
+| `src/motion/SmoothScroll.test.tsx` | 7 | The Lenis clock resets on a wake after a sleep; `virtual-scroll`, `scroll`, window resize, page size change and `scrollTo` each put the step back on the ticker; unmount removes the resize wake |
 | `src/motion/gsap.test.ts` | 1 | ScrollTrigger queues no empty repaint frame when it registers |
 | `src/Root.test.tsx` | 1 | A throw in App itself shows the root fallback |
 | `src/state/clock.test.ts` | 5 | Day key, one date per day, midnight change, one shared tick, a new day on wake |
