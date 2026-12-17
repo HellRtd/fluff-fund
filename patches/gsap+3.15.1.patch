@@ -1,0 +1,12 @@
+diff --git a/node_modules/gsap/ScrollTrigger.js b/node_modules/gsap/ScrollTrigger.js
+index 4fbbefa..782d109 100644
+--- a/node_modules/gsap/ScrollTrigger.js
++++ b/node_modules/gsap/ScrollTrigger.js
+@@ -2037,7 +2037,6 @@ export var ScrollTrigger = /*#__PURE__*/function () {
+ 
+         _refresh100vh();
+ 
+-        _rafBugFix();
+ 
+         Observer.register(gsap); // isTouch is 0 if no touch, 1 if ONLY touch, and 2 if it can accommodate touch but also other types like mouse/pointer.
+ 
