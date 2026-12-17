@@ -1,10 +1,10 @@
 # Fluff Fund solution document
 
-Written 15 Dec 2026 at commit `1d7c9de`, and updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
+Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review, and updated 17 Dec 2026 at `67bb820`. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
 
 ## Overview
 
-Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `c157fbe`.
+Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `67bb820`.
 
 The app is a showcase piece built to Awwwards Site of the Day craft standards. It runs on believable seed data with no setup. Income, fixed costs and the spending ledger are sample data the user cannot edit.
 
@@ -33,7 +33,7 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite development server on port 5173 |
-| `npm test` | Vitest unit tests, 24 files, 137 tests |
+| `npm test` | Vitest unit tests, 25 files, 142 tests |
 | `npm run build` | `tsc --noEmit`, then `vite build` into `dist/` |
 | `npm run preview` | Serves `dist/` on http://localhost:4173 |
 | `npm run check:browser -- <outDir>` | `scripts/shoot.mjs`: browser checks against the preview server (Playwright 1.63.0) |
@@ -211,7 +211,7 @@ One check is still manual: a VoiceOver walk on macOS and iOS. It cannot run in t
 
 ## Testing and quality gates
 
-Seven gates passed at `c157fbe`: 137 of 137 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.4 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
+Seven gates passed at `67bb820`: 142 of 142 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.5 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
 
 | Test file | Tests | Covers |
 | --- | --- | --- |
@@ -227,9 +227,10 @@ Seven gates passed at `c157fbe`: 137 of 137 unit tests in UTC and in Asia/Colomb
 | `src/lib/money.test.ts` | 5 | LKR formatting, signs and compact labels |
 | `src/lib/projection.test.ts` | 5 | Projection series and horizon |
 | `src/lib/tradeoff.test.ts` | 5 | Donor choice and pull amount |
-| `scripts/bundle-budget.test.mjs` | 4 | First-load file list, gzip total and chunk limits |
-| `src/components/ui/boundaries.test.tsx` | 4 | Section fallback, sibling stays usable, section name logged, root fallback reset |
+| `scripts/bundle-budget.test.mjs` | 7 | First-load file list, gzip total, chunk limits for every chunk, a page with no JavaScript |
+| `src/components/ui/boundaries.test.tsx` | 5 | Section fallback, sibling stays usable, section name logged, root fallback reset, a section draws again after Undo |
 | `src/components/ui/LiveFigure.test.tsx` | 4 | One shared interval, stops while paused and hidden |
+| `src/Root.test.tsx` | 1 | A throw in App itself shows the root fallback |
 | `src/state/clock.test.ts` | 5 | Day key, one date per day, midnight change, one shared tick, a new day on wake |
 | `src/lib/dates.test.ts` | 3 | Day-first dates |
 | `src/lib/intro.test.ts` | 3 | When the intro plays, chart marker timing |
@@ -276,15 +277,14 @@ The full ruling list, with costs if wrong, is in the build ledger. That ledger s
 
 ## Known issues and next steps
 
-No known defects are open at `c157fbe`. Two architecture deviations and six other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
+No known defects are open at `67bb820`. Two architecture deviations and five other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
 
 | Item | Detail | Suggested action |
 | --- | --- | --- |
 | VoiceOver walk | The screen reader pass on macOS and iOS could not run in the Linux build container | Walk the README keyboard map with VoiceOver in Safari |
 | Figures computed in components (architecture deviation 10) | PacingCard, GoalCard and LeakAnalyzer compute shown amounts, and 5 components clamp the leftover with `Math.max(0, …)` | Move each into `src/lib` with a test |
-| ScrollTrigger's 250 ms interval (architecture deviation 11) | GSAP updates every trigger 4 times a second while the page is idle, paused or not | Raise `ScrollTrigger.config({ syncInterval })` and recheck the scroll scrubs |
+| Idle frame loops (architecture deviation 12) | Two GSAP frame loops run 60 times a second while the page is idle: ScrollTrigger's empty repaint loop and the ticker that drives Lenis | Take the Lenis render off the ticker while the page is still; leave the GSAP loop unless a patch is worth it |
 | Restyle not in the code | The design-system and canvas artifacts show a 16 Dec restyle (Fraunces and Manrope, accent fill `#fb502a`) that `src/index.css` does not hold | Port it, or mark the artifacts as a proposal |
-| Review minors | `SectionBoundary` never retries after Undo. `RootBoundary` sits below the motion hooks in `App`. `check:budget` passes an empty file list. CI's checkout and setup-node actions run on the deprecated Node 20 | Fix each with a test; move the actions to their Node 24 releases |
 | Stale branch | `wip/task-3` remains on GitHub; deleting it from the build session was refused | Delete it on GitHub |
 | Empty rollover with seed data | The seed overspends by Rs 30,805 on 10 Dec, so the dashed rollover segment shows nothing | Expected; spending under pace shows it |
 | No deployment | The app runs only from a local build | Host `dist/` on GitHub Pages, Vercel or Netlify |
@@ -314,6 +314,11 @@ The build ran in 13 steps, one feature commit each, most followed by a fix commi
 
 | Date | Commit | Change |
 | --- | --- | --- |
+| 17 Dec 2026 | `67bb820` | ScrollTrigger's 250 ms poll stopped; `shoot.mjs` counts interval fires on an idle page (architecture deviation 11) |
+| 17 Dec 2026 | `437bd8a` | CI actions moved to v7, which runs on Node 24 |
+| 17 Dec 2026 | `d65e8bc` | A failed section draws again after Undo |
+| 17 Dec 2026 | `481e482` | The root boundary sits above App |
+| 17 Dec 2026 | `48aa6a4` | `check:budget` fails a page with no JavaScript and checks every chunk |
 | 16 Dec 2026 | `c157fbe` | Final review fixes: a tap after a short touch slide, a restore resets the canvas baseline, a new day on wake, one model run per action, the knob's rim |
 | 16 Dec 2026 | `a86fa8e` | Backup and restore as a JSON file (conformance Task 8) |
 | 16 Dec 2026 | `3c93e71` | One shared tick for live figures (conformance Task 7) |
