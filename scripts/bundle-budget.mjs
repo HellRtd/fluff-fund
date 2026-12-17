@@ -1,7 +1,8 @@
 // Usage: node scripts/bundle-budget.mjs (after `npm run build`)
 // Reads dist/index.html, gzips every JavaScript file the page loads on first paint, prints each
-// size and the total, and exits 1 when the gzip total passes 250 kB or one file passes 500 kB raw.
-import { readFileSync } from 'node:fs';
+// size and the total, and exits 1 when the gzip total passes 250 kB, when the page loads no
+// JavaScript, or when any file in dist/assets, first-load or later, passes 500 kB raw.
+import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
@@ -23,10 +24,15 @@ export function firstLoadFiles(html) {
 
 const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 
-/** One message per broken limit, or an empty array when the files fit. */
+/**
+ * One message per broken limit, or an empty array when the files fit. A file with `firstLoad: false`
+ * loads later: it counts toward the chunk limit only.
+ */
 export function checkBudget(files, limits = { gzipTotal: 250_000, chunk: 500_000 }) {
   const failures = [];
-  const total = files.reduce((sum, f) => sum + f.gzipBytes, 0);
+  const firstLoad = files.filter((f) => f.firstLoad !== false);
+  if (firstLoad.length === 0) return ['dist/index.html loads no JavaScript. Build first, or check the page.'];
+  const total = firstLoad.reduce((sum, f) => sum + f.gzipBytes, 0);
   if (total > limits.gzipTotal) {
     failures.push(`First-load JavaScript is ${kB(total)} gzip, over the ${limits.gzipTotal / 1000} kB budget.`);
   }
@@ -39,12 +45,19 @@ export function checkBudget(files, limits = { gzipTotal: 250_000, chunk: 500_000
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dist = new URL('../dist/', import.meta.url);
   const html = readFileSync(new URL('index.html', dist), 'utf8');
-  const files = firstLoadFiles(html).map((path) => {
+  const read = (path, firstLoad) => {
     const body = readFileSync(new URL(path.replace(/^\//, ''), dist));
-    return { name: path.replace(/^\/assets\//, ''), bytes: body.length, gzipBytes: gzipSync(body).length };
-  });
-  for (const f of files) console.log(`${f.name.padEnd(32)} ${kB(f.bytes).padStart(10)} ${kB(f.gzipBytes).padStart(10)} gzip`);
-  console.log(`${'total'.padEnd(32)} ${kB(files.reduce((s, f) => s + f.bytes, 0)).padStart(10)} ${kB(files.reduce((s, f) => s + f.gzipBytes, 0)).padStart(10)} gzip`);
+    return { name: path.replace(/^\/assets\//, ''), bytes: body.length, gzipBytes: gzipSync(body).length, firstLoad };
+  };
+  const first = firstLoadFiles(html);
+  const later = readdirSync(new URL('assets/', dist))
+    .filter((name) => name.endsWith('.js') && !first.includes(`/assets/${name}`))
+    .map((name) => read(`/assets/${name}`, false));
+  const files = [...first.map((path) => read(path, true)), ...later];
+  const shown = files.filter((f) => f.firstLoad);
+  for (const f of shown) console.log(`${f.name.padEnd(32)} ${kB(f.bytes).padStart(10)} ${kB(f.gzipBytes).padStart(10)} gzip`);
+  console.log(`${'total'.padEnd(32)} ${kB(shown.reduce((s, f) => s + f.bytes, 0)).padStart(10)} ${kB(shown.reduce((s, f) => s + f.gzipBytes, 0)).padStart(10)} gzip`);
+  if (later.length) console.log(`${later.length} later chunk(s), largest ${kB(Math.max(...later.map((f) => f.bytes)))}`);
   const failures = checkBudget(files);
   for (const msg of failures) console.error(msg);
   process.exit(failures.length ? 1 : 0);

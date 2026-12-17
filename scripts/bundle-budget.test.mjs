@@ -22,3 +22,23 @@ test('checkBudget flags a chunk over 500 kB', () => {
 test('checkBudget passes within both limits', () => {
   expect(checkBudget([{ name: 'a.js', bytes: 1, gzipBytes: 1 }])).toEqual([]);
 });
+
+test('checkBudget fails when the page loads no JavaScript', () => {
+  expect(checkBudget([])).toEqual(['dist/index.html loads no JavaScript. Build first, or check the page.']);
+});
+
+test('checkBudget counts only first-load files toward the gzip total', () => {
+  const files = [
+    { name: 'index.js', bytes: 1, gzipBytes: 1 },
+    { name: 'later.js', bytes: 1, gzipBytes: 300_000, firstLoad: false },
+  ];
+  expect(checkBudget(files)).toEqual([]);
+});
+
+test('checkBudget holds a lazy chunk to the 500 kB limit', () => {
+  const files = [
+    { name: 'index.js', bytes: 1, gzipBytes: 1 },
+    { name: 'later.js', bytes: 500_001, gzipBytes: 1, firstLoad: false },
+  ];
+  expect(checkBudget(files)).toEqual(['later.js is 500.0 kB, over the 500 kB chunk limit.']);
+});
