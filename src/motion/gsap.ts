@@ -6,6 +6,11 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SplitText } from 'gsap/SplitText';
 
 gsap.registerPlugin(ScrollTrigger, SplitText, DrawSVGPlugin, CustomEase, useGSAP);
+// ScrollTrigger polls the scroll position every 250 ms, which wakes an idle page 4 times a second (P6).
+// The page needs no poll: native scroll events and Lenis's scrollCallback (SmoothScroll.tsx) both call its update.
+// config() clears the 250 ms interval that registerPlugin started; GSAP 3.15.1 offers no way to stop it outright,
+// so the replacement runs at the longest delay setInterval allows (2^31 - 1 ms, about 24.8 days).
+ScrollTrigger.config({ syncInterval: 2 ** 31 - 1 });
 CustomEase.create('fluff', '0.16,1,0.3,1');
 gsap.ticker.lagSmoothing(0);
 

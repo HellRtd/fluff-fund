@@ -2223,6 +2223,38 @@ async function networkSilencePass(browser, theme) {
   await context.close();
 }
 
+/**
+ * P6: with live figures paused and nothing changing, no interval callback runs. Resumed, only the 1 s tick runs.
+ * An init script wraps setInterval before any app or library code loads, so every interval is counted.
+ */
+async function idlePass(browser, theme) {
+  const { context, page } = await freshPage(browser, theme, { width: 1440, height: 900 });
+  await context.addInitScript(() => {
+    const fires = [];
+    const setInterval = window.setInterval.bind(window);
+    window.__intervalFires = fires;
+    window.setInterval = (fn, ms, ...args) =>
+      setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), fn(...a)) : fn, ms, ...args);
+  });
+  await page.goto(url, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(SETTLE_MS);
+  const count = async () => {
+    await page.evaluate(() => (window.__intervalFires.length = 0));
+    await page.waitForTimeout(3000);
+    return page.evaluate(() => [...window.__intervalFires]);
+  };
+  const running = await count();
+  await page.getByRole('button', { name: 'Pause live figures' }).click();
+  await page.waitForTimeout(500);
+  const paused = await count();
+  console.log(`  idle ${theme}: ${running.length} interval fire(s) in 3 s running, ${paused.length} paused (${paused.join(', ')})`);
+  if (running.length < 2 || running.length > 4 || running.some((ms) => ms !== 1000))
+    fail(`idle ${theme}: running, expected 2 to 4 fires of the 1 s tick, got ${running.join(', ')}`);
+  if (paused.length) fail(`idle ${theme}: ${paused.length} interval fire(s) in 3 s with live figures paused`);
+  await context.close();
+}
+
 async function backupPass(browser, theme) {
   const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 });
   const total = () => page.locator('#overview .sr-only').filter({ hasText: /^Rs/ }).first().textContent();
@@ -2267,7 +2299,7 @@ async function backupPass(browser, theme) {
 }
 
 // SHOOT_QUICK=1 runs the CI group: axe and the first Tab at 1440, axe at 390, reflow at 320, the keyboard
-// walkthrough, network silence and backup and restore, in both themes.
+// walkthrough, network silence, backup and restore, and the idle interval count, in both themes.
 const QUICK = process.env.SHOOT_QUICK === '1';
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
@@ -2298,6 +2330,7 @@ try {
       await keyboardPass(browser, theme);
       await networkSilencePass(browser, theme);
       await backupPass(browser, theme);
+      await idlePass(browser, theme);
       continue;
     }
 
@@ -2358,6 +2391,7 @@ try {
       await pacingPass(browser, theme);
     }
     await rulesPass(browser, theme);
+    if (!T11_ONLY && !T12_ONLY) await idlePass(browser, theme);
   }
   console.log('contrast table against src/index.css');
   if (checkContrast()) fail('contrast: a pair is under its required ratio');
