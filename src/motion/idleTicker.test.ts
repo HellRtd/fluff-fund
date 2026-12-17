@@ -46,14 +46,18 @@ describe('idleTicker', () => {
   it('wake after a sleep runs render again and calls onWake once', () => {
     const { ticker, callbacks, frame, now } = fakeTicker();
     const onWake = vi.fn();
+    const render = vi.fn();
     const idle = idleTicker(ticker, () => true, onWake, 100, now);
-    idle.init(() => {});
+    idle.init(render);
     frame();
     frame();
     expect(callbacks).toHaveLength(0);
+    const before = render.mock.calls.length;
     idle.wake();
     idle.wake();
     expect(callbacks).toHaveLength(1);
+    frame(10);
+    expect(render).toHaveBeenCalledTimes(before + 1);
     expect(onWake).toHaveBeenCalledTimes(2);
   });
 

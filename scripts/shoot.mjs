@@ -2223,7 +2223,7 @@ async function networkSilencePass(browser, theme) {
   await context.close();
 }
 
-// 30 still frames (0.5 s) plus GSAP's 120 frame sleep check (2 s) is 2.5 s at 60 Hz.
+// 500 ms still plus GSAP's 120 frame sleep check (2 s) is 2.5 s at 60 Hz.
 const IDLE_SETTLE_MS = 3000;
 
 /** Init script: counts setInterval fires in __intervalFires and requestAnimationFrame callbacks in __frames. */
@@ -2267,7 +2267,8 @@ async function idlePass(browser, theme) {
   if (paused.fires.length) fail(`idle ${theme}: ${paused.fires.length} interval fire(s) in 3 s with live figures paused`);
   if (paused.frames) fail(`idle ${theme}: ${paused.frames} frame callback(s) in 3 s with live figures paused`);
 
-  // Wheel after the sleep: it eases from where the page is, and the parallax follows.
+  // Wheel after the sleep: the render wakes and the scroll eases from where the page is, with the parallax following.
+  // It cannot show the Lenis clock reset. SmoothScroll.test.tsx covers that.
   const parallax = () => page.evaluate(() => document.querySelector('[data-scroll-speed]')?.style.transform ?? null);
   const before = await parallax();
   await page.mouse.move(720, 450);
@@ -2295,14 +2296,25 @@ async function idlePass(browser, theme) {
   // The same window as the anchor checks above. The title's parallax transform puts it a little below 104 px.
   if (top === undefined || top < 80 || top > 160) fail(`idle ${theme}: nav after sleep, Vaults title ${top} px from the top, expected 80 to 160`);
 
-  // A resize on a page that has slept wakes the render.
+  // A resize on a page that has slept wakes the render. ScrollTrigger's own resize handler keeps GSAP's ticker
+  // running for a moment, so frames prove nothing. Only Locomotive's render writes the parallax transform.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(IDLE_SETTLE_MS);
-  await page.evaluate(() => (window.__frames = 0));
+  // The browser rewrites the value as translate3d(0px, 7px, 0px), so the check compares with what it reads back.
+  const sentinel = await page.evaluate((value) => {
+    const el = [...document.querySelectorAll('[data-scroll-speed]')].find((e) => {
+      const r = e.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight;
+    });
+    el.dataset.sentinel = '1';
+    el.style.transform = value;
+    return el.style.transform;
+  }, 'translate3d(0, 7px, 0)');
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.waitForTimeout(300);
-  const resized = await page.evaluate(() => window.__frames);
-  console.log(`  idle ${theme}: ${resized} frame(s) in 300 ms after a resize`);
-  if (resized < 1) fail(`idle ${theme}: no frame callback in 300 ms after a resize`);
+  await page.waitForTimeout(400);
+  const redrawn = await page.evaluate(() => document.querySelector('[data-sentinel]').style.transform);
+  console.log(`  idle ${theme}: sentinel transform "${redrawn}" 400 ms after a resize`);
+  if (redrawn === sentinel) fail(`idle ${theme}: the parallax did not redraw after a resize`);
   await context.close();
 
   // A touch that scrolls nothing leaves Lenis reading 'native'. The render must still sleep.
