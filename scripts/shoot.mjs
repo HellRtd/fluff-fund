@@ -2223,9 +2223,13 @@ async function networkSilencePass(browser, theme) {
   await context.close();
 }
 
+// 30 still frames (0.5 s) plus GSAP's 120 frame sleep check (2 s) is 2.5 s at 60 Hz.
+const IDLE_SETTLE_MS = 3000;
+
 /**
- * P6: with live figures paused and nothing changing, no interval callback runs. Resumed, only the 1 s tick runs.
- * An init script wraps setInterval before any app or library code loads, so every interval is counted.
+ * P6: with live figures paused and nothing changing, no interval or frame callback runs. Resumed, only the 1 s tick runs.
+ * An init script wraps setInterval and requestAnimationFrame before any app or library code loads, so every one is counted.
+ * After the sleep, a wheel, a nav click and a resize each wake the Lenis render.
  */
 async function idlePass(browser, theme) {
   const { context, page } = await freshPage(browser, theme, { width: 1440, height: 900 });
@@ -2235,23 +2239,67 @@ async function idlePass(browser, theme) {
     window.__intervalFires = fires;
     window.setInterval = (fn, ms, ...args) =>
       setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), fn(...a)) : fn, ms, ...args);
+    const raf = window.requestAnimationFrame.bind(window);
+    window.__frames = 0;
+    window.requestAnimationFrame = (cb) => raf((t) => (window.__frames++, cb(t)));
   });
   await page.goto(url, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
   const count = async () => {
-    await page.evaluate(() => (window.__intervalFires.length = 0));
+    await page.evaluate(() => ((window.__intervalFires.length = 0), (window.__frames = 0)));
     await page.waitForTimeout(3000);
-    return page.evaluate(() => [...window.__intervalFires]);
+    return page.evaluate(() => ({ fires: [...window.__intervalFires], frames: window.__frames }));
   };
   const running = await count();
   await page.getByRole('button', { name: 'Pause live figures' }).click();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(IDLE_SETTLE_MS);
   const paused = await count();
-  console.log(`  idle ${theme}: ${running.length} interval fire(s) in 3 s running, ${paused.length} paused (${paused.join(', ')})`);
-  if (running.length < 2 || running.length > 4 || running.some((ms) => ms !== 1000))
-    fail(`idle ${theme}: running, expected 2 to 4 fires of the 1 s tick, got ${running.join(', ')}`);
-  if (paused.length) fail(`idle ${theme}: ${paused.length} interval fire(s) in 3 s with live figures paused`);
+  console.log(
+    `  idle ${theme}: ${running.fires.length} interval fire(s) and ${running.frames} frame(s) in 3 s running, ` +
+      `${paused.fires.length} and ${paused.frames} paused (${paused.fires.join(', ')})`,
+  );
+  if (running.fires.length < 2 || running.fires.length > 4 || running.fires.some((ms) => ms !== 1000))
+    fail(`idle ${theme}: running, expected 2 to 4 fires of the 1 s tick, got ${running.fires.join(', ')}`);
+  if (paused.fires.length) fail(`idle ${theme}: ${paused.fires.length} interval fire(s) in 3 s with live figures paused`);
+  if (paused.frames) fail(`idle ${theme}: ${paused.frames} frame callback(s) in 3 s with live figures paused`);
+
+  // Wheel after the sleep: it eases from where the page is, and the parallax follows.
+  const parallax = () => page.evaluate(() => document.querySelector('[data-scroll-speed]')?.style.transform ?? null);
+  const before = await parallax();
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(0, 800);
+  await page.waitForTimeout(100);
+  const early = await page.evaluate(() => window.scrollY);
+  await page.waitForTimeout(2000);
+  const late = await page.evaluate(() => window.scrollY);
+  const after = await parallax();
+  console.log(`  idle ${theme}: wheel 800 px, scrollY ${Math.round(early)} after 100 ms, ${Math.round(late)} after 2 s`);
+  if (!(early > 0 && early < 800)) fail(`idle ${theme}: wheel after sleep, scrollY ${early} after 100 ms, expected above 0 and below 800`);
+  if (Math.abs(late - 800) > 1) fail(`idle ${theme}: wheel after sleep, scrollY ${late} after 2 s, expected 800`);
+  if (before === after) fail(`idle ${theme}: parallax transform did not change after the wheel (${after})`);
+
+  // The render sleeps again.
+  await page.waitForTimeout(IDLE_SETTLE_MS);
+  const again = await count();
+  if (again.frames) fail(`idle ${theme}: ${again.frames} frame callback(s) in 3 s after the wheel settled`);
+
+  // A nav click on a page that has slept: scrollTo must wake the render first.
+  await page.locator('header nav').getByRole('link', { name: 'Vaults' }).click();
+  await page.waitForTimeout(2000);
+  const top = await page.evaluate(() => document.querySelector('#vaults-title')?.getBoundingClientRect().top);
+  console.log(`  idle ${theme}: Vaults title ${top} px from the top after the nav click`);
+  // The same window as the anchor checks above. The title's parallax transform puts it a little below 104 px.
+  if (top === undefined || top < 80 || top > 160) fail(`idle ${theme}: nav after sleep, Vaults title ${top} px from the top, expected 80 to 160`);
+
+  // A resize on a page that has slept wakes the render.
+  await page.waitForTimeout(IDLE_SETTLE_MS);
+  await page.evaluate(() => (window.__frames = 0));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(300);
+  const resized = await page.evaluate(() => window.__frames);
+  console.log(`  idle ${theme}: ${resized} frame(s) in 300 ms after a resize`);
+  if (resized < 1) fail(`idle ${theme}: no frame callback in 300 ms after a resize`);
   await context.close();
 }
 

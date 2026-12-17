@@ -2,6 +2,7 @@ import 'locomotive-scroll/dist/locomotive-scroll.css';
 import LocomotiveScroll from 'locomotive-scroll';
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { gsap, MOTION_OK, ScrollTrigger } from './gsap';
+import { idleTicker } from './idleTicker';
 
 type ScrollTarget = string | HTMLElement | number;
 
@@ -41,6 +42,8 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
   const instance = useRef<LocomotiveScroll | null>(null);
   // A stop() asked for before Locomotive exists (the intro stops it on mount) applies once it does.
   const stopped = useRef(false);
+  // The current instance's wake, so a programmatic scroll can put the render back before it starts.
+  const wakeRender = useRef<() => void>(() => {});
 
   useEffect(() => {
     const mm = gsap.matchMedia();
@@ -48,15 +51,37 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
       // Created a frame late so StrictMode's mount, unmount, mount never builds a throwaway instance.
       let loco: LocomotiveScroll | null = null;
       let settle = 0;
+      let release = () => {};
       const frame = requestAnimationFrame(() => {
-        const made = new LocomotiveScroll({
+        // The render leaves the ticker once the page has been still for 30 frames, so GSAP's ticker can sleep too.
+        // Lenis's clock is zeroed on wake so the first frame after a sleep does not jump to the target.
+        let made: LocomotiveScroll;
+        const idle = idleTicker(
+          gsap.ticker,
+          () => made.lenisInstance?.isScrolling === false,
+          () => {
+            if (made.lenisInstance) made.lenisInstance.time = 0;
+          },
+        );
+        made = new LocomotiveScroll({
           lenisOptions: { lerp: 0.1, smoothWheel: true },
           scrollCallback: () => ScrollTrigger.update(),
-          initCustomTicker: (render) => gsap.ticker.add(render),
-          destroyCustomTicker: (render) => gsap.ticker.remove(render),
+          initCustomTicker: idle.init,
+          destroyCustomTicker: idle.destroy,
         });
         loco = made;
         instance.current = made;
+        wakeRender.current = idle.wake;
+        // Input, a resize or a taller page wakes the render. Lenis's own listeners die with destroy().
+        made.lenisInstance?.on('virtual-scroll', idle.wake);
+        made.lenisInstance?.on('scroll', idle.wake);
+        window.addEventListener('resize', idle.wake);
+        const observer = new ResizeObserver(idle.wake);
+        observer.observe(document.documentElement);
+        release = () => {
+          window.removeEventListener('resize', idle.wake);
+          observer.disconnect();
+        };
         // Locomotive starts itself on the next frame and ignores stop() until then.
         settle = requestAnimationFrame(() => {
           if (stopped.current) made.stop();
@@ -65,13 +90,17 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
       return () => {
         cancelAnimationFrame(frame);
         cancelAnimationFrame(settle);
+        release();
         if (!loco) return;
         const dead = loco;
         dead.destroy();
         // Locomotive starts its ticker one frame after construction; if that frame is still
         // pending, stop the ticker it is about to add.
         requestAnimationFrame(() => dead.stop());
-        if (instance.current === dead) instance.current = null;
+        if (instance.current === dead) {
+          instance.current = null;
+          wakeRender.current = () => {};
+        }
       };
     });
     return () => mm.revert();
@@ -88,6 +117,8 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
         // focus scrolling puts it. Measured from layout, a parallax transform cannot shift the landing.
         const padding = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
         const to = el ? layoutTop(el) - padding : target;
+        // scrollTo emits nothing until its first frame, so the render must be running before it.
+        wakeRender.current();
         loco.scrollTo(to, { offset, duration, immediate, easing: gsap.parseEase('fluff') });
       },
       stop() {
