@@ -1,6 +1,6 @@
 # Fluff Fund solution document
 
-Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review, and updated 17 Dec 2026 at `67bb820`. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
+Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review, updated 17 Dec 2026 at `67bb820`, and updated 17 Dec 2026 at `afcdd5c` after the idle frame loop fix. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
 
 ## Overview
 
@@ -27,13 +27,13 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 
 1. `git clone https://github.com/HellRtd/fluff-fund.git`
 2. `cd fluff-fund`
-3. `npm install`
+3. `npm install` (also applies the files in `patches/` through patch-package)
 4. `npm run dev`
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite development server on port 5173 |
-| `npm test` | Vitest unit tests, 25 files, 142 tests |
+| `npm test` | Vitest unit tests, 27 files, 151 tests |
 | `npm run build` | `tsc --noEmit`, then `vite build` into `dist/` |
 | `npm run preview` | Serves `dist/` on http://localhost:4173 |
 | `npm run check:browser -- <outDir>` | `scripts/shoot.mjs`: browser checks against the preview server (Playwright 1.63.0) |
@@ -43,7 +43,7 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 
 `shoot.mjs` takes about 15 minutes for a full run. `SHOOT_QUICK=1` runs the 3 minute group CI uses. `SHOOT_FINAL=1`, `SHOOT_T11=1` or `SHOOT_T12=1` run one older group.
 
-The build splits react, motion, gsap and scroll into their own files, so an app release leaves those cached. First load is 236.3 kB gzip, and the build prints no warning.
+The build splits react, motion, gsap and scroll into their own files, so an app release leaves those cached. First load is 236.8 kB gzip, and the build prints no warning.
 
 ## Architecture
 
@@ -211,7 +211,7 @@ One check is still manual: a VoiceOver walk on macOS and iOS. It cannot run in t
 
 ## Testing and quality gates
 
-Seven gates passed at `67bb820`: 142 of 142 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.5 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
+Seven gates passed at `afcdd5c`: 151 of 151 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.8 kB gzip, `check:contrast`, `check:design`, and the full browser script. CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
 
 | Test file | Tests | Covers |
 | --- | --- | --- |
@@ -230,6 +230,8 @@ Seven gates passed at `67bb820`: 142 of 142 unit tests in UTC and in Asia/Colomb
 | `scripts/bundle-budget.test.mjs` | 7 | First-load file list, gzip total, chunk limits for every chunk, a page with no JavaScript |
 | `src/components/ui/boundaries.test.tsx` | 5 | Section fallback, sibling stays usable, section name logged, root fallback reset, a section draws again after Undo |
 | `src/components/ui/LiveFigure.test.tsx` | 4 | One shared interval, stops while paused and hidden |
+| `src/motion/idleTicker.test.ts` | 8 | The Lenis render leaves the GSAP ticker after 500 ms still and returns on input, resize, page size change and `scrollTo`; stopped and restarted Locomotive |
+| `src/motion/gsap.test.ts` | 1 | ScrollTrigger queues no empty repaint frame when it registers |
 | `src/Root.test.tsx` | 1 | A throw in App itself shows the root fallback |
 | `src/state/clock.test.ts` | 5 | Day key, one date per day, midnight change, one shared tick, a new day on wake |
 | `src/lib/dates.test.ts` | 3 | Day-first dates |
@@ -277,13 +279,12 @@ The full ruling list, with costs if wrong, is in the build ledger. That ledger s
 
 ## Known issues and next steps
 
-No known defects are open at `67bb820`. Two architecture deviations and five other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
+No known defects are open at `afcdd5c`. One architecture deviation and five other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
 
 | Item | Detail | Suggested action |
 | --- | --- | --- |
 | VoiceOver walk | The screen reader pass on macOS and iOS could not run in the Linux build container | Walk the README keyboard map with VoiceOver in Safari |
 | Figures computed in components (architecture deviation 10) | PacingCard, GoalCard and LeakAnalyzer compute shown amounts, and 5 components clamp the leftover with `Math.max(0, …)` | Move each into `src/lib` with a test |
-| Idle frame loops (architecture deviation 12) | Two GSAP frame loops run 60 times a second while the page is idle: ScrollTrigger's empty repaint loop and the ticker that drives Lenis | Take the Lenis render off the ticker while the page is still; leave the GSAP loop unless a patch is worth it |
 | Restyle not in the code | The design-system and canvas artifacts show a 16 Dec restyle (Fraunces and Manrope, accent fill `#fb502a`) that `src/index.css` does not hold | Port it, or mark the artifacts as a proposal |
 | Stale branch | `wip/task-3` remains on GitHub; deleting it from the build session was refused | Delete it on GitHub |
 | Empty rollover with seed data | The seed overspends by Rs 30,805 on 10 Dec, so the dashed rollover segment shows nothing | Expected; spending under pace shows it |
@@ -314,6 +315,7 @@ The build ran in 13 steps, one feature commit each, most followed by a fix commi
 
 | Date | Commit | Change |
 | --- | --- | --- |
+| 17 Dec 2026 | `9ca65e7`, `595c2bc`, `afcdd5c` | Deviation 12 closed: a GSAP patch removes ScrollTrigger's empty frame loop, and the Lenis render sleeps after 500 ms still; `shoot.mjs` counts frame callbacks on an idle page |
 | 17 Dec 2026 | `67bb820` | ScrollTrigger's 250 ms poll stopped; `shoot.mjs` counts interval fires on an idle page (architecture deviation 11) |
 | 17 Dec 2026 | `437bd8a` | CI actions moved to v7, which runs on Node 24 |
 | 17 Dec 2026 | `d65e8bc` | A failed section draws again after Undo |

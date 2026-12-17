@@ -174,11 +174,16 @@ reset each other, also starves React transitions.
 `textContent` on the shared tick from `subscribeTick`, which runs one interval
 for every figure, and it unsubscribes while paused. `src/motion/gsap.ts` sets
 ScrollTrigger's own scroll poll to the longest delay `setInterval` allows,
-since scroll events and Lenis already call its update.
+since scroll events and Lenis already call its update. `SmoothScroll.tsx` runs
+the Lenis render through `src/motion/idleTicker.ts`. The render leaves the GSAP
+ticker after 500 ms of stillness and returns on Lenis input, scroll, resize, a
+page size change or a `scrollTo`, so the GSAP ticker sleeps. `patches/gsap+3.15.1.patch`
+removes ScrollTrigger's empty frame loop.
 
 **Check.** Pause live figures and leave the page for 3 seconds with the
 Performance panel recording. No timer or observer callback runs. `shoot.mjs`
 counts interval fires in 3 s: 0 while paused, 3 of the 1 s tick while running.
+It also counts frame callbacks in 3 s: 0 while paused, after a 3 s settle.
 
 ### P7. Every action is reachable, announced and reversible
 
@@ -317,19 +322,19 @@ gains what it needs.
 
 ## Conformance on 2026-12-16, after the fixes
 
-Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and updated at `c157fbe` after the final review's fixes and at `67bb820` after the 17 Dec fixes. ✓ follows, ~ partly.
+Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and updated at `c157fbe` after the final review's fixes, at `67bb820` after the 17 Dec fixes and at `afcdd5c` after the idle frame loop fix. ✓ follows, ~ partly.
 
 | Principle | Status | Evidence |
 |---|---|---|
 | P1 Money has one source | ~ | Deviation 1 closed. Deviation 10 is open. |
 | P2 One write path | ✓ | The 8 deciding actions call `src/lib/transitions.ts` (11 tests); the 16 earlier store tests pass unchanged |
-| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day; store actions pass it to transitions, and a spy test counts one `computeModel` run per action. The shared tick checks the day, so a laptop that wakes past midnight moves to the new day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 142 tests pass in UTC and in Asia/Colombo |
+| P3 Derived once, one clock | ✓ | `modelFor` caches one model per data and local day; store actions pass it to transitions, and a spy test counts one `computeModel` run per action. The shared tick checks the day, so a laptop that wakes past midnight moves to the new day. `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. 151 tests pass in UTC and in Asia/Colombo |
 | P4 Stored data is untrusted | ✓ | Backup and restore run through `migrateState`; download asks for `navigator.storage.persist()` |
 | P5 Motion is presentation only | ✓ | Unchanged |
-| P6 Idle means idle | ~ | 0 interval fires in 3 s while paused, and 3 of the 1 s tick while running (`shoot.mjs` idle check). Deviation 11 closed in `67bb820`. Deviation 12 is open. |
+| P6 Idle means idle | ✓ | 0 interval fires and 0 frame callbacks in 3 s while paused, and 3 of the 1 s tick while running (`shoot.mjs` idle check). Deviation 11 closed in `67bb820`. Deviation 12 closed in `9ca65e7` and `afcdd5c`. |
 | P7 Reachable, announced, reversible | ~ | VoiceOver walk stays with the owner. The new footer controls are in the keyboard map and the browser walk |
 | P8 Failure has a designed screen | ✓ | `RootBoundary` above `App` in `src/Root.tsx`, and one `SectionBoundary` per section that retries when the data changes, 6 tests |
-| P9 First load has a budget | ✓ | 236.5 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
+| P9 First load has a budget | ✓ | 236.8 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
 | P10 Nothing leaves the browser | ✓ | 0 requests after load in both themes; a backup is a local download |
 | P11 Measured and gated | ✓ | `.github/workflows/ci.yml` runs on GitHub; all 13 runs from `f08c6b6` to `67bb820` passed, in about 4 minutes each. Since `437bd8a` the runs carry no warning |
 
@@ -349,14 +354,17 @@ Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and
     clears it and starts one that waits about 24.8 days. The full browser script
     passes, so the scroll scrubs and nav anchors still follow programmatic
     scrolls.
-12. Two frame loops run 60 times a second while idle, paused or not (360
-    callbacks in 3 s). ScrollTrigger's `_rafBugFix` queues an empty frame
-    forever, a Firefox repaint workaround that stops only with
-    `ScrollTrigger.disable()`. The GSAP ticker never sleeps, because Locomotive
-    Scroll adds its Lenis render to it (`initCustomTicker` in `SmoothScroll.tsx`).
-    Fix: take the Lenis render off the ticker while the page is still and add it
-    back on the next scroll input. Whether the empty loop is worth a patch to
-    GSAP is the owner's call.
+12. Closed in `9ca65e7` and `afcdd5c`. Two frame loops ran 60 times a second
+    while idle, paused or not (362 callbacks in 3 s). `patches/gsap+3.15.1.patch`
+    removes the `_rafBugFix();` call in `ScrollTrigger.enable()`, an empty
+    Firefox repaint frame queued forever, and `patch-package` applies it on
+    `npm install`. `src/motion/idleTicker.ts` takes the Lenis render off the
+    GSAP ticker after 500 ms of stillness, measured in time so a 144 Hz screen
+    waits as long as a 60 Hz one. The render returns on Lenis `virtual-scroll`
+    and `scroll`, on window resize, on a size change of the page and before
+    every `scrollTo`, and then the GSAP ticker sleeps by itself. The idle check
+    counts 0 frame callbacks in 3 s while paused, after a wheel scroll settles
+    and after a touch that scrolls nothing.
 
 **Final review** (Opus, after Task 9): 0 critical, 8 minor. Five were re-graded
 to important by their effect and fixed in `c157fbe`, each with a test that failed
@@ -447,7 +455,7 @@ after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
 - [ ] A new timer or observer is created once and stops when paused or hidden (P6).
 - [ ] A new control is in the README keyboard map and the `shoot.mjs` walk, with a 44 px target (P7).
 - [ ] A new section sits inside an error boundary (P8), and `npm run check:budget` still passes (P9).
-- [ ] A new dependency's size is in its commit; the entry chunk stays under budget (P9); it makes no network call (P10).
+- [ ] A new dependency's size is in its commit; the entry chunk stays under budget (P9); it makes no network call (P10). A patched dependency's patch is re-checked when its version changes, because patch-package fails the install.
 - [ ] CI is green (P11).
 
 ## Where the detail lives
