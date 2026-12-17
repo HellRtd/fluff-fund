@@ -4,7 +4,7 @@ Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after 
 
 ## Overview
 
-Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `67bb820`.
+Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `afcdd5c`.
 
 The app is a showcase piece built to Awwwards Site of the Day craft standards. It runs on believable seed data with no setup. Income, fixed costs and the spending ledger are sample data the user cannot edit.
 
