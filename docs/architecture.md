@@ -336,7 +336,7 @@ Read from the code at `a86fa8e`, after Tasks 2 to 8 of the conformance plan, and
 | P8 Failure has a designed screen | ✓ | `RootBoundary` above `App` in `src/Root.tsx`, and one `SectionBoundary` per section that retries when the data changes, 6 tests |
 | P9 First load has a budget | ✓ | 236.8 kB gzip of 250 kB; the largest file is react at 210.0 kB; the build prints no warning |
 | P10 Nothing leaves the browser | ✓ | 0 requests after load in both themes; a backup is a local download |
-| P11 Measured and gated | ✓ | `.github/workflows/ci.yml` runs on GitHub; all 13 runs from `f08c6b6` to `67bb820` passed, in about 4 minutes each. Since `437bd8a` the runs carry no warning |
+| P11 Measured and gated | ✓ | `.github/workflows/ci.yml` runs on GitHub; all 19 runs from `f08c6b6` to `ba4776c` passed, in about 4 to 5 minutes each. Since `437bd8a` the runs carry no warning |
 
 **Deviations** (open):
 
