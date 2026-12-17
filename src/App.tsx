@@ -12,7 +12,6 @@ import { PacingCard } from './components/overview/PacingCard';
 import { GoalGrid } from './components/goals/GoalGrid';
 import { VaultWall } from './components/vaults/VaultWall';
 import { Announcer } from './components/ui/Announcer';
-import { RootBoundary } from './components/ui/RootBoundary';
 import { SectionBoundary } from './components/ui/SectionBoundary';
 import { SectionHeader } from './components/ui/SectionHeader';
 import { SkipLink } from './components/ui/SkipLink';
@@ -53,58 +52,56 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <RootBoundary>
-        <SmoothScrollProvider>
-          {intro && <Intro onDone={() => setIntro(false)} />}
-          <NoiseOverlay />
-          <SkipLink />
-          <Announcer />
-          <div className="mx-auto max-w-[1360px] px-5 pt-5 md:px-10">
-            <SectionBoundary name="Header">
-              <Header />
-            </SectionBoundary>
-            <main id="main" tabIndex={-1} className="outline-none">
-              <h1 className="sr-only">Fluff Fund</h1>
-              <SectionBoundary name="Overview">
-                <HeroCard>
-                  <div className="mt-6 grid grid-cols-12 gap-6">
-                    <div data-rise className="col-span-12">
-                      <PacingCard />
-                    </div>
+      <SmoothScrollProvider>
+        {intro && <Intro onDone={() => setIntro(false)} />}
+        <NoiseOverlay />
+        <SkipLink />
+        <Announcer />
+        <div className="mx-auto max-w-[1360px] px-5 pt-5 md:px-10">
+          <SectionBoundary name="Header">
+            <Header />
+          </SectionBoundary>
+          <main id="main" tabIndex={-1} className="outline-none">
+            <h1 className="sr-only">Fluff Fund</h1>
+            <SectionBoundary name="Overview">
+              <HeroCard>
+                <div className="mt-6 grid grid-cols-12 gap-6">
+                  <div data-rise className="col-span-12">
+                    <PacingCard />
                   </div>
-                </HeroCard>
-              </SectionBoundary>
-              {SECTIONS.map((s) => (
-                <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
-                  <SectionHeader id={s.id} title={s.title} intro={s.intro} />
-                  <SectionBoundary name={s.name}>
-                    {s.id === 'targets' ? (
-                      <GoalGrid />
-                    ) : s.id === 'cashflow' ? (
-                      <div className="grid grid-cols-12 gap-6">
-                        <div data-rise className="col-span-12">
-                          <RoutingCanvas />
-                        </div>
-                        <LeakAnalyzer />
-                        <SurplusSplit />
+                </div>
+              </HeroCard>
+            </SectionBoundary>
+            {SECTIONS.map((s) => (
+              <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
+                <SectionHeader id={s.id} title={s.title} intro={s.intro} />
+                <SectionBoundary name={s.name}>
+                  {s.id === 'targets' ? (
+                    <GoalGrid />
+                  ) : s.id === 'cashflow' ? (
+                    <div className="grid grid-cols-12 gap-6">
+                      <div data-rise className="col-span-12">
+                        <RoutingCanvas />
                       </div>
-                    ) : (
-                      <VaultWall />
-                    )}
-                  </SectionBoundary>
-                </section>
-              ))}
-            </main>
-            <Footer />
-          </div>
-          <SectionBoundary name="Notifications">
-            <Toasts />
-          </SectionBoundary>
-          <SectionBoundary name="Allocator drawer">
-            <AllocatorDrawer />
-          </SectionBoundary>
-        </SmoothScrollProvider>
-      </RootBoundary>
+                      <LeakAnalyzer />
+                      <SurplusSplit />
+                    </div>
+                  ) : (
+                    <VaultWall />
+                  )}
+                </SectionBoundary>
+              </section>
+            ))}
+          </main>
+          <Footer />
+        </div>
+        <SectionBoundary name="Notifications">
+          <Toasts />
+        </SectionBoundary>
+        <SectionBoundary name="Allocator drawer">
+          <AllocatorDrawer />
+        </SectionBoundary>
+      </SmoothScrollProvider>
     </MotionConfig>
   );
 }
