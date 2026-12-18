@@ -52,7 +52,7 @@ Every task that reads or writes Firestore uses this layout.
 - `deltas` maps `goals/{id}` or `vaults/{id}` to the change in cents, at most 5 entries. A created doc counts its full cents; a deleted doc counts minus its cents.
 - `text` is the activity phrase from the table in Task 5, 1 to 200 characters.
 - `at` is `serverTimestamp()`. No change record is ever updated or deleted.
-- The Undo of a `move` or `spend` is written as `changes/undo-{id}`, where `{id}` is the change it reverses. It carries `undoes: id`, the same `area` and `kind`, and deltas exactly minus the original's. A change can be undone once, because change records are create-only. Only such an Undo may raise a vault under `deposits` or `rules`, lower a goal there, or recreate a spent goal.
+- The Undo of a `move` or `spend` is written as `changes/undo-{id}`, where `{id}` is the change it reverses. It carries `undoes: id`, the same `area` and `kind`, and deltas exactly minus the original's, and only the original's writer may write it (P7). A change can be undone once, because change records are create-only. Only such an Undo may lower a goal under `deposits` or `rules`, raise a vault under `deposits`, or recreate a spent goal. Under `rules`, a vault rises only by what another vault gives, as a round-up does.
 
 ## Review Focus
 
