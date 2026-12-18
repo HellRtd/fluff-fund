@@ -276,10 +276,11 @@ describe('the store writes through the FundWriter', () => {
     expect(writer.transact).not.toHaveBeenCalled();
   });
 
-  test('receive replaces data and keeps the open drawer, its tab and the toasts', () => {
+  test('receive replaces data and keeps the open drawer, its tab and the toasts', async () => {
     const store = createAppStore(seed(), recorder().writer);
     store.getState().openDrawer('new');
     store.getState().quickFund('leica', 500_000);
+    await vi.runAllTimersAsync();
     const { toasts, ui } = store.getState();
     const fromSam = { ...seed(), autoSweep: true };
     store.getState().receive(fromSam, 'sam-uid');
@@ -306,6 +307,70 @@ describe('the store writes through the FundWriter', () => {
     store.getState().receive(echo, 'owner-uid');
     expect(store.getState().data).toBe(data);
     expect(store.getState().serverData).toBe(echo);
+  });
+
+  test("a snapshot that arrives while this window's writes are pending keeps the pending changes", async () => {
+    const store = createAppStore(seed(), recorder().writer);
+    const s = () => store.getState();
+    const ids = () => s().data.goals.map((g) => g.id);
+    s().deleteGoal('tokyo');
+    const tokyoEcho = structuredClone(s().data);
+    s().deleteGoal('embody');
+    const embodyGone = s().data;
+    // Tokyo's write lands and its echo arrives while Embody's write still waits.
+    await vi.advanceTimersByTimeAsync(0);
+    s().receive(tokyoEcho, 'owner-uid');
+    expect(s().serverData).toBe(tokyoEcho);
+    expect(s().data).toBe(embodyGone);
+    // Embody's write lands before its echo arrives: Embody stays deleted.
+    await vi.runAllTimersAsync();
+    expect(ids()).toEqual(['leica', 'reserve', 'op1']);
+    s().undoToast(s().toasts.at(-1)!.id);
+    expect(ids()).toEqual(['leica', 'reserve', 'embody', 'op1']);
+    expect(s().ui.announcement).toBe('Undone.');
+  });
+
+  test("the other person's snapshot during a pending write shows once the write lands, and keeps the drawer, its tab and the toasts", async () => {
+    const store = createAppStore(seed(), recorder().writer);
+    const s = () => store.getState();
+    const leica = () => s().data.goals.find((g) => g.id === 'leica')!.allocationCents;
+    s().openDrawer('allocate', 'leica');
+    s().pushToast('Kept.');
+    s().setAllocation('leica', 5_000_000);
+    const fromSam = { ...s().serverData, autoSweep: true };
+    s().receive(fromSam, 'sam-uid');
+    expect(leica()).toBe(5_000_000);
+    expect(s().data.autoSweep).toBe(false);
+    await vi.runAllTimersAsync();
+    // The landed write's echo carries Sam's change and this window's.
+    const echo = { ...fromSam, goals: fromSam.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 5_000_000 } : g)) };
+    const { toasts } = s();
+    s().receive(echo, 'owner-uid');
+    expect(s().data).toBe(echo);
+    expect(s().ui.drawer).toEqual({ open: true, tab: 'allocate', focusGoalId: 'leica' });
+    expect(s().toasts).toBe(toasts);
+  });
+
+  test("when the writes land, data follows a snapshot that already shows this window's changes", async () => {
+    const store = createAppStore(seed(), recorder().writer);
+    const s = () => store.getState();
+    s().setAllocation('leica', 5_000_000);
+    const echo = { ...structuredClone(s().data), autoSweep: true };
+    s().receive(echo, 'owner-uid');
+    expect(s().data.autoSweep).toBe(false);
+    await vi.runAllTimersAsync();
+    expect(s().data).toBe(echo);
+  });
+
+  test('a refused commit after a deferred snapshot shows that snapshot', async () => {
+    const store = createAppStore(seed(), recorder({ commit: async () => ({ ok: false, reason: 'denied' }) }).writer);
+    const s = () => store.getState();
+    s().setAllocation('leica', 5_000_000);
+    const fromSam = { ...s().serverData, autoSweep: true };
+    s().receive(fromSam, 'sam-uid');
+    await vi.runAllTimersAsync();
+    expect(s().data).toBe(fromSam);
+    expect(s().toasts.at(-1)!.text).toBe('Not saved. The server refused the change.');
   });
 
   test('a refused commit restores serverData and toasts why', async () => {
@@ -442,10 +507,11 @@ describe('the store writes through the FundWriter', () => {
     expect(store.getState().toasts.some((t) => t.undo)).toBe(false);
   });
 
-  test('Undo refused after a change from another window of the same person says so', () => {
+  test('Undo refused after a change from another window of the same person says so', async () => {
     const store = createAppStore(seed(), recorder().writer);
     store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Ann' } });
     store.getState().restoreBackup({ ...seed(), autoSweep: true });
+    await vi.runAllTimersAsync();
     store.getState().receive({ ...store.getState().data, autoSweep: false, primaryGoalId: 'tokyo' }, 'owner-uid');
     store.getState().undoToast(store.getState().toasts.at(-1)!.id);
     expect(store.getState().toasts.at(-1)!.text).toBe('Undo is not possible. It changed in another window since.');

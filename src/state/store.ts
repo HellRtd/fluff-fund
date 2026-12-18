@@ -18,7 +18,7 @@ import {
   toggleRedirectItem,
 } from '../lib/transitions';
 import { createSeedState } from '../lib/seed';
-import { planUndo, type UndoRecord } from '../lib/undo';
+import { planUndo, showsChange, type UndoRecord } from '../lib/undo';
 import { now, today, useToday } from './clock';
 import { coalescingWriter } from './coalesce';
 import { nullWriter, type ChangeArea, type ChangeKind, type ChangeMeta, type FundWriter, type WriteResult } from './fundWriter';
@@ -147,8 +147,12 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
   let lastChangedBy: string | null = null;
   /** Each Undo record's write: the record the server landed, with its change id, or null when it failed. */
   const landing = new WeakMap<UndoRecord, Promise<UndoRecord | null>>();
-  /** Failed results already answered: every commit merged into one write resolves with the same result. */
-  const answered = new WeakSet<WriteResult>();
+  /** Failed results already toasted: every commit merged into one write resolves with the same result. */
+  const toasted = new WeakSet<WriteResult>();
+  /** Writes handed to the writer and not answered yet. While any is out, a snapshot updates serverData only. */
+  let inFlight = 0;
+  /** The snapshot `data` last followed. `data` differs from it only by this window's own changes. */
+  let base: AppState;
 
   return createStore<AppStore>()((set, get) => {
     // A toast keeps its Undo only until the next change this window makes.
@@ -176,14 +180,38 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       return get().session.role === 'member' && area !== 'people' ? `Not saved. ${offReason(area)}` : SERVER_REFUSED;
     };
 
-    /** After a refusal or a failure the server's figures come back, with a toast (P8). */
-    const fail = (text: string) => set((s) => ({ data: s.serverData, ...toastPatch(s, text) }));
+    /** Shows the snapshot `state`. Data equal to it keeps its object, so the model is not computed again (P3). */
+    const follow = (state: AppState) => {
+      base = state;
+      const { data: shown, serverData } = get();
+      const next = diffDocs(shown, state).length === 0 ? shown : state;
+      if (next !== shown || state !== serverData) set({ serverData: state, data: next });
+    };
 
-    /** Hands one change to the writer. A failure is answered once per write. */
+    /** After a refusal or a failure the server's figures come back, with a toast (P8). */
+    const fail = (text: string) => {
+      base = get().serverData;
+      set((s) => ({ data: s.serverData, ...toastPatch(s, text) }));
+    };
+
+    /**
+     * Counts a write out. When the last one is answered, `data` follows the latest snapshot if it shows
+     * every change this window made. Otherwise their echo is still coming, and `receive` brings it in.
+     */
+    const writing = <T>(write: Promise<T>): Promise<T> => {
+      inFlight++;
+      return write.finally(() => {
+        inFlight--;
+        const { data: shown, serverData } = get();
+        if (inFlight === 0 && showsChange(base, shown, serverData)) follow(serverData);
+      });
+    };
+
+    /** Hands one change to the writer. A failure is toasted once per write. */
     const send = (before: AppState, after: AppState, meta: ChangeMeta): Promise<WriteResult> =>
-      out.commit(before, after, meta).then((result) => {
-        if (!result.ok && !answered.has(result)) {
-          answered.add(result);
+      writing(out.commit(before, after, meta)).then((result) => {
+        if (!result.ok && !toasted.has(result)) {
+          toasted.add(result);
           fail(failText(meta.area, result.reason));
         }
         return result;
@@ -199,7 +227,7 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
         serverBefore = current;
         return plan(current);
       };
-      return out.transact(onServer, before).then((result): UndoRecord | null => {
+      return writing(out.transact(onServer, before)).then((result): UndoRecord | null => {
         if (!result.ok) {
           fail(result.reason === 'refused' ? refused : failText(area, result.reason));
           return null;
@@ -254,6 +282,7 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
     };
 
     const data = settle(initial);
+    base = data;
     return {
       data,
       serverData: data,
@@ -556,12 +585,12 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       },
 
       receive(state, changedBy) {
-        const { serverData, data: shown } = get();
         // A snapshot can differ from the last only in the fund's change stamp; then nothing updates (P3).
-        if (diffDocs(serverData, state).length === 0) return;
+        if (diffDocs(get().serverData, state).length === 0) return;
         lastChangedBy = changedBy;
-        // The echo of this window's own write keeps the data object, so the model is not computed again.
-        set({ serverData: state, data: diffDocs(shown, state).length === 0 ? shown : state });
+        // While this window's writes are out, the snapshot may lack them, so data keeps them until they land.
+        if (inFlight > 0) set({ serverData: state });
+        else follow(state);
       },
 
       setSession(patch) {

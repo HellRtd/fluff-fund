@@ -3,7 +3,7 @@ import { applyDeposit, planDeposit } from './finance';
 import { createSeedState } from './seed';
 import { purchaseGoal, removeGoal } from './transitions';
 import type { AppState } from './types';
-import { planUndo, type UndoOutcome, type UndoRecord } from './undo';
+import { planUndo, showsChange, type UndoOutcome, type UndoRecord } from './undo';
 
 const seed = createSeedState(new Date(2026, 11, 10, 12));
 const goal = (s: AppState, id: string) => s.goals.find((g) => g.id === id)!;
@@ -106,5 +106,20 @@ describe('planUndo', () => {
     expect(planUndo(record, { ...record.after, rules: [...record.after.rules, { ...seed.rules[0]!, label: 'Skip lunch' }] })).toEqual({
       refused: true,
     });
+  });
+});
+
+describe('showsChange', () => {
+  const after = removeGoal(withAllocation(seed, 'tokyo', 7_000_000), 'embody')!;
+
+  test('a state shows a change while every field the change wrote holds there', () => {
+    expect(showsChange(seed, after, structuredClone(after))).toBe(true);
+    expect(showsChange(seed, after, { ...after, autoSweep: true })).toBe(true);
+  });
+
+  test('a state that lacks a written field, or has a deleted item back, does not show it', () => {
+    expect(showsChange(seed, after, seed)).toBe(false);
+    expect(showsChange(seed, after, withAllocation(after, 'tokyo', 6_000_000))).toBe(false);
+    expect(showsChange(seed, after, { ...after, goals: [...after.goals, goal(seed, 'embody')] })).toBe(false);
   });
 });
