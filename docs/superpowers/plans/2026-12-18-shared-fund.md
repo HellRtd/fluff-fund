@@ -38,7 +38,7 @@ Every task that reads or writes Firestore uses this layout.
 | `funds/main/rules/{id}` | the `SavingsRule` fields, `order` |
 | `funds/main/members/{uid}` | `email`, `name`, `switches`, `joinedAt` |
 | `funds/main/invites/{email}` | `email`, `switches`, `invitedAt` |
-| `funds/main/changes/{changeId}` | `by`, `at`, `area`, `kind`, `text`, `deltas` |
+| `funds/main/changes/{changeId}` | `by`, `at`, `area`, `kind`, `text`, `deltas`, and `undoes` on an Undo |
 
 - Every write batch sets `funds/main.changeId` to a new id and `changedBy` to the writer's uid, and creates `changes/{changeId}` in the same batch.
 - A goal or vault whose cents change carries the batch's `changeId`.
@@ -46,12 +46,13 @@ Every task that reads or writes Firestore uses this layout.
 - `area` is one of `deposits`, `goals`, `vaults`, `rules`, `backups`, `people`.
 - `kind` is one of:
   - `move`: the deltas sum to 0.
-  - `spend`: one goal, deleted with minus its `savedCents` or recreated with plus them.
+  - `spend`: one goal, deleted with minus its `savedCents`, or recreated with plus them only as the Undo of that deletion.
   - `replace`: restore, reset or first upload. No delta checks.
   - `edit`: no cents change.
 - `deltas` maps `goals/{id}` or `vaults/{id}` to the change in cents, at most 5 entries. A created doc counts its full cents; a deleted doc counts minus its cents.
 - `text` is the activity phrase from the table in Task 5, 1 to 200 characters.
 - `at` is `serverTimestamp()`. No change record is ever updated or deleted.
+- The Undo of a `move` or `spend` is written as `changes/undo-{id}`, where `{id}` is the change it reverses. It carries `undoes: id`, the same `area` and `kind`, and deltas exactly minus the original's. A change can be undone once, because change records are create-only. Only such an Undo may raise a vault under `deposits` or `rules`, lower a goal there, or recreate a spent goal.
 
 ## Review Focus
 
@@ -236,7 +237,7 @@ Principles: P4, P10, P11. Adds dev dependencies `firebase-tools`, `@firebase/rul
   - If Firestore's access-call limit (10 per document, 20 per batch) blocks a check, stop and report the check and the count. The controller rules.
 - [ ] **Step 4: Run** `npm run test:emulator`. Expected: PASS. Then run `npm test`. Expected: PASS, with no emulator suites in it.
 - [ ] **Step 5: CI.**
-  - Add `actions/setup-java` at its latest major (check with `gh api repos/actions/setup-java/releases/latest --jq .tag_name`), Temurin 21.
+  - Add `actions/setup-java` at its latest major (check with `gh api repos/actions/setup-java/releases/latest --jq .tag_name`), Temurin 25, which firebase-tools 16 needs.
   - Cache `~/.cache/firebase/emulators`.
   - Run `npm run test:emulator` after `npm test`.
 - [ ] **Step 6: Commit.** `feat: enforce the five switches and money checks in Firestore rules`
