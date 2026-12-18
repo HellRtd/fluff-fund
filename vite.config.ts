@@ -8,6 +8,8 @@ function vendorChunk(id: string): string | undefined {
   if (/\/node_modules\/(framer-motion|motion-dom|motion-utils)\//.test(id)) return 'motion';
   if (/\/node_modules\/(gsap|@gsap\/)/.test(id)) return 'gsap';
   if (/\/node_modules\/(locomotive-scroll|lenis)\//.test(id)) return 'scroll';
+  if (/\/node_modules\/(firebase\/auth|@firebase\/auth)\//.test(id)) return 'firebase-auth';
+  if (/\/node_modules\/(firebase\/firestore|@firebase\/firestore)\//.test(id)) return 'firebase-firestore';
   return undefined;
 }
 

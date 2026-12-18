@@ -44,6 +44,8 @@ export interface ChangeMeta {
   kind: ChangeKind;
   text: string;
   subject: string;
+  /** On an Undo only: the id of the change it reverses. The writer then records it as changes/undo-{undoes}. */
+  undoes?: string;
 }
 
 const FUND_FIELDS = ['version', 'seededAt', 'profile', 'primaryGoalId', 'redirectedIds', 'autoSweep'] as const;

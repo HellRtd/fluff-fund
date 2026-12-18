@@ -8,5 +8,8 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 30_000,
+    // Firebase goes through Vite's module graph, so vi.resetModules() gives each client in
+    // writer.emulator.test.ts its own copy of the SDK, as on its own device.
+    server: { deps: { inline: [/firebase/] } },
   },
 });
