@@ -34,18 +34,6 @@ function splitPath(path: string): [Collection, string] {
   return [path.slice(0, slash) as Collection, path.slice(slash + 1)];
 }
 
-/** True when `current` still holds every stored field the change from `before` to `after` wrote. */
-export function showsChange(before: AppState, after: AppState, current: AppState): boolean {
-  const laterAt = new Map(diffDocs(after, current).map((w) => [w.path, w]));
-  return diffDocs(before, after).every((w) => {
-    const later = laterAt.get(w.path);
-    if (!later) return true;
-    if (w.op === 'delete' || later.op === 'delete') return false;
-    const laterKeys = new Set(changedKeys(later));
-    return w.op === 'set' ? laterKeys.size === 0 : changedKeys(w).every((key) => !laterKeys.has(key));
-  });
-}
-
 /**
  * The fund with `record` undone, or refused. Any kind but `move` refuses when a field the change
  * wrote differs now from `record.after`. A `move` reverses its cents as deltas on `current`, reverts

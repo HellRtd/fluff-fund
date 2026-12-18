@@ -18,10 +18,18 @@ import {
   toggleRedirectItem,
 } from '../lib/transitions';
 import { createSeedState } from '../lib/seed';
-import { planUndo, showsChange, type UndoRecord } from '../lib/undo';
+import { planUndo, type UndoRecord } from '../lib/undo';
 import { now, today, useToday } from './clock';
 import { coalescingWriter } from './coalesce';
-import { nullWriter, type ChangeArea, type ChangeKind, type ChangeMeta, type FundWriter, type WriteResult } from './fundWriter';
+import {
+  nullWriter,
+  type ChangeArea,
+  type ChangeKind,
+  type ChangeMeta,
+  type FundWriter,
+  type TransactResult,
+  type WriteResult,
+} from './fundWriter';
 import { modelFor } from './model';
 import type { AppState, Model, NewGoalInput } from '../lib/types';
 
@@ -90,8 +98,11 @@ export interface AppStore {
   /** Replaces the data with a parsed backup, with a toast whose Undo brings the old data back. */
   restoreBackup(state: AppState): void;
   resetDemo(): void;
-  /** Takes a snapshot of the fund. `changedBy` is the uid that wrote its latest change. */
-  receive(state: AppState, changedBy: string | null): void;
+  /**
+   * Takes a snapshot of the fund. `changedBy` and `changeId` name the writer and the id of its latest
+   * change; the id tells this window when a snapshot carries its own write.
+   */
+  receive(state: AppState, changedBy: string | null, changeId?: string | null): void;
   setSession(patch: Partial<Session>): void;
   /** The writer every change goes through. The store merges each subject's commits per 250 ms pause itself. */
   setWriter(writer: FundWriter): void;
@@ -112,6 +123,8 @@ export interface AppStore {
 const MAX_TOASTS = 3;
 const OFFLINE = 'Offline. Changes are paused until you reconnect.';
 const SERVER_REFUSED = 'Not saved. The server refused the change.';
+/** How long a landed write waits for the snapshot with its change id before newer snapshots show. */
+const STAMP_WAIT_MS = 1000;
 
 const initialUi = (): UiState => ({
   drawer: { open: false, tab: 'allocate', focusGoalId: null },
@@ -151,8 +164,14 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
   const toasted = new WeakSet<WriteResult>();
   /** Writes handed to the writer and not answered yet. While any is out, a snapshot updates serverData only. */
   let inFlight = 0;
-  /** The snapshot `data` last followed. `data` differs from it only by this window's own changes. */
-  let base: AppState;
+  /** The change id of this window's newest landed write whose snapshot has not arrived. */
+  let owed: string | null = null;
+  /** The change ids snapshots carried since `data` last followed one. */
+  const stamps = new Set<string>();
+  /** True while serverData holds a snapshot that `data` has not followed. */
+  let behind = false;
+  /** Shows the newest snapshot when the owed id does not come: a reconnect delivers only the newest id. */
+  let fallback: ReturnType<typeof setTimeout> | undefined;
 
   return createStore<AppStore>()((set, get) => {
     // A toast keeps its Undo only until the next change this window makes.
@@ -180,31 +199,59 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       return get().session.role === 'member' && area !== 'people' ? `Not saved. ${offReason(area)}` : SERVER_REFUSED;
     };
 
+    const stopFallback = () => {
+      clearTimeout(fallback);
+      fallback = undefined;
+    };
+
     /** Shows the snapshot `state`. Data equal to it keeps its object, so the model is not computed again (P3). */
     const follow = (state: AppState) => {
-      base = state;
+      owed = null;
+      behind = false;
+      stamps.clear();
+      stopFallback();
       const { data: shown, serverData } = get();
       const next = diffDocs(shown, state).length === 0 ? shown : state;
       if (next !== shown || state !== serverData) set({ serverData: state, data: next });
     };
 
+    /** Shows serverData once no write is out and the snapshot of the newest landed one has arrived. */
+    const catchUp = () => {
+      if (inFlight === 0 && owed === null && behind) follow(get().serverData);
+    };
+
     /** After a refusal or a failure the server's figures come back, with a toast (P8). */
     const fail = (text: string) => {
-      base = get().serverData;
+      behind = false;
       set((s) => ({ data: s.serverData, ...toastPatch(s, text) }));
     };
 
     /**
-     * Counts a write out. When the last one is answered, `data` follows the latest snapshot if it shows
-     * every change this window made. Otherwise their echo is still coming, and `receive` brings it in.
+     * Counts a write out and back in. A landed write is owed its snapshot until one carries its change
+     * id. This window's writes land in order, so the newest one's snapshot carries all of them.
      */
-    const writing = <T>(write: Promise<T>): Promise<T> => {
+    const writing = <T extends WriteResult | TransactResult>(write: Promise<T>): Promise<T> => {
       inFlight++;
-      return write.finally(() => {
+      const answered = (changeId: string | undefined) => {
         inFlight--;
-        const { data: shown, serverData } = get();
-        if (inFlight === 0 && showsChange(base, shown, serverData)) follow(serverData);
-      });
+        if (changeId !== undefined) {
+          stopFallback();
+          owed = stamps.has(changeId) ? null : changeId;
+          if (owed === null) behind = true;
+        }
+        catchUp();
+      };
+      return write.then(
+        (result) => {
+          const landed: WriteResult | TransactResult = result;
+          answered(landed.ok ? landed.changeId : undefined);
+          return result;
+        },
+        (error: unknown) => {
+          answered(undefined);
+          throw error;
+        },
+      );
     };
 
     /** Hands one change to the writer. A failure is toasted once per write. */
@@ -282,7 +329,6 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
     };
 
     const data = settle(initial);
-    base = data;
     return {
       data,
       serverData: data,
@@ -584,13 +630,33 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
         void send(before, seed, change('backups', 'replace', 'reset the fund to demo data.', 'resetDemo'));
       },
 
-      receive(state, changedBy) {
+      receive(state, changedBy, changeId = null) {
+        const changed = diffDocs(get().serverData, state).length > 0;
+        if (changeId !== null) stamps.add(changeId);
+        const arrived = changeId !== null && changeId === owed;
         // A snapshot can differ from the last only in the fund's change stamp; then nothing updates (P3).
-        if (diffDocs(get().serverData, state).length === 0) return;
-        lastChangedBy = changedBy;
-        // While this window's writes are out, the snapshot may lack them, so data keeps them until they land.
-        if (inFlight > 0) set({ serverData: state });
-        else follow(state);
+        if (!changed && !arrived) return;
+        if (changed) lastChangedBy = changedBy;
+        const latest = changed ? state : get().serverData;
+        behind = true;
+        if (arrived) {
+          owed = null;
+          stopFallback();
+        }
+        if (inFlight === 0 && owed === null) {
+          follow(latest);
+          return;
+        }
+        // While this window's writes are out or owed their snapshot, data keeps them.
+        if (changed) set({ serverData: state });
+        // A landed write's snapshot can come after an older one, or a reconnect can skip its id.
+        if (owed !== null && fallback === undefined) {
+          fallback = setTimeout(() => {
+            fallback = undefined;
+            owed = null;
+            catchUp();
+          }, STAMP_WAIT_MS);
+        }
       },
 
       setSession(patch) {

@@ -232,14 +232,15 @@ describe('subscribeFund', () => {
     const fund = collect<FundSnapshot>(member.fund.subscribeFund);
     try {
       const first = await fund.until(fromServer);
-      expect(first).toEqual({ state: seed, exists: true, fromCache: false, changedBy: OWNER.uid });
+      expect(first).toEqual({ state: seed, exists: true, fromCache: false, changedBy: OWNER.uid, changeId: SEED_CHANGE_ID });
       const after = deposit(seed, 'leica', 500000);
       const started = Date.now();
       const write = owner.writer.commit(seed, after, DEPOSIT);
       const seen = await fund.until((s) => s.state?.goals[0]?.savedCents === 199000000);
       expect(Date.now() - started).toBeLessThan(2000);
-      expect(seen).toEqual({ state: after, exists: true, fromCache: false, changedBy: OWNER.uid });
-      expect(await write).toMatchObject({ ok: true });
+      // The snapshot carries the write's change id, so the writer's window can match its echo.
+      const id = changeIdOf(await write);
+      expect(seen).toEqual({ state: after, exists: true, fromCache: false, changedBy: OWNER.uid, changeId: id });
       expect(fund.errors).toEqual([]);
     } finally {
       fund.stop();
@@ -252,7 +253,7 @@ describe('subscribeFund', () => {
     });
     const fund = collect<FundSnapshot>(member.fund.subscribeFund);
     try {
-      expect(await fund.until(fromServer)).toEqual({ state: null, exists: true, fromCache: false, changedBy: OWNER.uid });
+      expect(await fund.until(fromServer)).toEqual({ state: null, exists: true, fromCache: false, changedBy: OWNER.uid, changeId: SEED_CHANGE_ID });
     } finally {
       fund.stop();
     }
@@ -260,11 +261,11 @@ describe('subscribeFund', () => {
 
   test('createFund uploads a state the member then reads back whole', async () => {
     await seedFund(env, { state: null });
-    expect(await owner.fund.createFund(seed, owner.user)).toMatchObject({ ok: true });
+    const id = changeIdOf(await owner.fund.createFund(seed, owner.user));
     expect(await stored(FUND)).toMatchObject({ ownerUid: OWNER.uid, ownerName: owner.user.name, changedBy: OWNER.uid });
     const fund = collect<FundSnapshot>(member.fund.subscribeFund);
     try {
-      expect(await fund.until(fromServer)).toEqual({ state: seed, exists: true, fromCache: false, changedBy: OWNER.uid });
+      expect(await fund.until(fromServer)).toEqual({ state: seed, exists: true, fromCache: false, changedBy: OWNER.uid, changeId: id });
     } finally {
       fund.stop();
     }

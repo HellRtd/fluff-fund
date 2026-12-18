@@ -16,6 +16,8 @@ export interface FundSnapshot {
   fromCache: boolean;
   /** The uid that wrote the fund's latest change. */
   changedBy: string | null;
+  /** The id of the fund's latest change. The writer's window matches it to the id its write returned. */
+  changeId: string | null;
 }
 
 /** funds/main and its goals, vaults, ledger and rules, once all five have delivered and after each change. */
@@ -34,6 +36,7 @@ export function subscribeFund(on: (s: FundSnapshot) => void, onError: (reason: '
         exists: fund.exists(),
         fromCache,
         changedBy: typeof data?.changedBy === 'string' ? data.changedBy : null,
+        changeId: typeof data?.changeId === 'string' ? data.changeId : null,
       });
     },
     onError,
