@@ -1,10 +1,9 @@
 import { LogIn } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { BACKUP_MAX_BYTES, parseBackup } from '../../lib/backup';
 import { formatMoney } from '../../lib/money';
 import type { AppState } from '../../lib/types';
 import type { Choice, FundSummary } from '../../state/session';
 import type { SessionStatus } from '../../state/store';
+import { BackupPicker } from '../BackupPicker';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 const SENTENCE = 'm-0 max-w-[40ch] text-[16px] leading-[1.5] text-balance text-muted';
@@ -27,52 +26,6 @@ export interface GateScreenProps {
   onSignOut(): void;
   onChoose(which: 'server' | 'local'): void;
   onRestore(state: AppState): void;
-}
-
-/** Restore backup on the invalid screen: the footer's file picker, through the same validator (P4). */
-function RestoreButton({ onRestore }: { onRestore(state: AppState): void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [rejected, setRejected] = useState(false);
-
-  const restore = async (file: File) => {
-    const state = file.size > BACKUP_MAX_BYTES ? null : parseBackup(await file.text().catch(() => ''));
-    if (!state) return setRejected(true);
-    setRejected(false);
-    onRestore(state);
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          setRejected(false);
-          input.current?.click();
-        }}
-        className={FILLED}
-      >
-        Restore backup
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept="application/json,.json"
-        tabIndex={-1}
-        aria-hidden="true"
-        className="sr-only"
-        onChange={(e) => {
-          const file = e.currentTarget.files?.[0];
-          e.currentTarget.value = ''; // Choosing the same file again fires change again.
-          if (file) void restore(file);
-        }}
-      />
-      {rejected && (
-        <p role="alert" className="order-last m-0 basis-full text-[13px] text-ink">
-          That file is not a Fluff Fund backup. Nothing changed.
-        </p>
-      )}
-    </>
-  );
 }
 
 function ChoiceButton({ label, summary, onClick }: { label: string; summary: FundSummary; onClick(): void }) {
@@ -131,7 +84,7 @@ function Body({ status, choice, canRestore, onSignIn, onSignOut, onChoose, onRes
         <>
           <p className={SENTENCE}>The fund&apos;s data could not be read. Restore a backup to repair it.</p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
-            {canRestore && <RestoreButton onRestore={onRestore} />}
+            {canRestore && <BackupPicker onRestore={onRestore} className={FILLED} />}
             <button type="button" onClick={onSignOut} className={OUTLINE}>
               Sign out
             </button>
