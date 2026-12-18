@@ -61,14 +61,17 @@ service cloud.firestore {
     // An Undo reverses one earlier move or spend: changes/undo-{id} with `undoes: id`, the original's
     // area and kind, and each of its deltas negated. Change records are create-only, so a change is
     // undone at most once. Only an Undo lifts the one-way checks under Deposits and Savings rules, and
-    // only an Undo recreates a spent goal.
+    // only an Undo recreates a spent goal. Under Savings rules goals only rise and a move sums to 0,
+    // so a vault rises only by what another vault gives, as a round-up does.
     function undoHolds(id, c) {
       return c.undoes is string && id == 'undo-' + c.undoes && c.kind in ['move', 'spend']
         && undoMatches(c, get(changePath(c.undoes)));
     }
 
+    // Only the original's writer undoes it (P7).
     function undoMatches(c, original) {
-      return original != null && original.data.area == c.area && original.data.kind == c.kind
+      return original != null && original.data.by == request.auth.uid
+        && original.data.area == c.area && original.data.kind == c.kind
         && negated(original.data.deltas, c.deltas);
     }
 
