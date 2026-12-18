@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as finance from '../lib/finance';
-import { applyFundedRules, computeModel } from '../lib/finance';
+import { applyDeposit, applyFundedRules, computeModel, planDeposit } from '../lib/finance';
+import { DEFAULT_SWITCHES } from '../lib/access';
+import { moneyDeltas } from '../lib/fundDocs';
 import { withBudgetInLimit } from '../lib/router';
 import { formatMoney } from '../lib/money';
 import { createSeedState } from '../lib/seed';
+import type { AppState } from '../lib/types';
+import type { ChangeMeta, FundWriter, WriteResult } from './fundWriter';
 import { createAppStore } from './store';
 import { today } from './clock';
 import { modelFor } from './model';
@@ -45,7 +49,7 @@ describe('app store', () => {
     expect(st.getState().quickFund('leica', 5000000)).toBe(true);
     const t = st.getState().toasts.at(-1)!;
     expect(t.text).toBe(`Added ${formatMoney(5000000)} to Leica Q3.`);
-    expect(t.undo).toBe(before);
+    expect(t.undo?.before).toBe(before);
     st.getState().undoToast(t.id);
     expect(st.getState().data).toBe(before);
     expect(st.getState().toasts.find((x) => x.id === t.id)).toBeUndefined();
@@ -174,5 +178,291 @@ describe('app store', () => {
   test('setAutoSweep persists the flag', () => {
     st.getState().setAutoSweep(true);
     expect(st.getState().data.autoSweep).toBe(true);
+  });
+});
+
+describe('the store writes through the FundWriter', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const OFFLINE = 'Offline. Changes are paused until you reconnect.';
+  const seed = () => createSeedState(now);
+  const newGoal = { name: 'Fellow Ode Grinder', category: 'Home', targetCents: 9_500_000, startingCents: 0, vaultId: 'fixed-deposit', allocationCents: 0, makePrimary: false };
+  const newRule = { kind: 'skip' as const, merchant: 'Daraz', amountCents: 120_000, targetVaultId: null, label: 'Skip Daraz' };
+  const leicaNeeds = (cents: number): AppState => {
+    const s = seed();
+    return { ...s, goals: s.goals.map((g) => (g.id === 'leica' ? { ...g, savedCents: g.targetCents - cents } : g)) };
+  };
+
+  /** A writer that records each change's meta; commits and transacts succeed unless overridden. */
+  function recorder(over: Partial<FundWriter> = {}) {
+    const metas: ChangeMeta[] = [];
+    const writer: FundWriter = {
+      commit: vi.fn<FundWriter['commit']>(async (_before, _after, meta) => {
+        metas.push(meta);
+        return { ok: true, changeId: `change-${metas.length}` };
+      }),
+      transact: vi.fn<FundWriter['transact']>(async (plan, local) => {
+        const planned = plan(local);
+        if (!planned) return { ok: false, reason: 'refused' };
+        metas.push(planned.meta);
+        return { ok: true, ...planned, changeId: `change-${metas.length}` };
+      }),
+      flush: async () => {},
+      ...over,
+    };
+    return { writer, metas };
+  }
+
+  test('a member with Vaults off cannot seal a vault and hears why', () => {
+    const { writer } = recorder();
+    const store = createAppStore(seed(), writer);
+    store.getState().setSession({ role: 'member', switches: DEFAULT_SWITCHES });
+    const before = store.getState().data;
+    expect(store.getState().can('vaults')).toBe(false);
+    expect(store.getState().can('deposits')).toBe(true);
+    store.getState().sealVault('money-market');
+    expect(store.getState().data).toBe(before);
+    expect(store.getState().ui.announcement).toBe('The owner has turned off vault changes.');
+    expect(writer.commit).not.toHaveBeenCalled();
+  });
+
+  test('no action changes data while offline, and each announces why', async () => {
+    const { writer } = recorder();
+    const store = createAppStore(seed(), writer);
+    const s = () => store.getState();
+    s().quickFund('leica', 500_000);
+    await vi.runAllTimersAsync();
+    const undoId = s().toasts.at(-1)!.id;
+    vi.mocked(writer.commit).mockClear();
+    vi.mocked(writer.transact).mockClear();
+    s().setSession({ online: false });
+    const before = s().data;
+    const actions: [string, () => unknown, unknown][] = [
+      ['quickFund', () => s().quickFund('leica', 500_000), false],
+      ['setPrimary', () => s().setPrimary('tokyo'), undefined],
+      ['setAllocation', () => s().setAllocation('leica', 5_000_000), 4_000_000],
+      ['setDiscretionaryBudget', () => s().setDiscretionaryBudget(5_000_000), 9_500_000],
+      ['restoreAllocations', () => s().restoreAllocations({ leica: 0 }), undefined],
+      ['assignUnassigned', () => s().assignUnassigned('tokyo'), undefined],
+      ['rebalance', () => s().rebalance('leica', 'reserve', 2_500_000), undefined],
+      ['setAutoSweep', () => s().setAutoSweep(true), undefined],
+      ['addGoal', () => s().addGoal(newGoal), null],
+      ['deleteGoal', () => s().deleteGoal('tokyo'), undefined],
+      ['markPurchased', () => s().markPurchased('embody'), undefined],
+      ['toggleRedirect', () => s().toggleRedirect('wine'), false],
+      ['sealVault', () => s().sealVault('money-market'), undefined],
+      ['unsealVault', () => s().unsealVault('t-bills'), undefined],
+      ['triggerRule', () => s().triggerRule('skip-dining'), false],
+      ['addRule', () => s().addRule(newRule), null],
+      ['toggleRule', () => s().toggleRule('skip-dining'), undefined],
+      ['deleteRule', () => s().deleteRule('skip-dining'), undefined],
+      ['restoreBackup', () => s().restoreBackup(seed()), undefined],
+      ['resetDemo', () => s().resetDemo(), undefined],
+      ['undoToast', () => s().undoToast(undoId), undefined],
+    ];
+    for (const [name, run, refusal] of actions) {
+      s().announce('');
+      expect(run(), name).toBe(refusal);
+      expect(s().data, name).toBe(before);
+      expect(s().ui.announcement, name).toBe(OFFLINE);
+    }
+    expect(s().toasts.find((t) => t.id === undoId)?.undo).toBeDefined();
+    await vi.runAllTimersAsync();
+    expect(writer.commit).not.toHaveBeenCalled();
+    expect(writer.transact).not.toHaveBeenCalled();
+  });
+
+  test('receive replaces data and keeps the open drawer, its tab and the toasts', () => {
+    const store = createAppStore(seed(), recorder().writer);
+    store.getState().openDrawer('new');
+    store.getState().quickFund('leica', 500_000);
+    const { toasts, ui } = store.getState();
+    const fromSam = { ...seed(), autoSweep: true };
+    store.getState().receive(fromSam, 'sam-uid');
+    expect(store.getState().data).toBe(fromSam);
+    expect(store.getState().serverData).toBe(fromSam);
+    expect(store.getState().ui.drawer).toEqual({ open: true, tab: 'new', focusGoalId: null });
+    expect(store.getState().ui).toBe(ui);
+    expect(store.getState().toasts).toBe(toasts);
+  });
+
+  test('receive skips a state equal to serverData, so nothing updates', () => {
+    const store = createAppStore(seed());
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.getState().receive(structuredClone(store.getState().serverData), 'sam-uid');
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  test("receive of this window's own change keeps the data object, so the model is not computed again", () => {
+    const store = createAppStore(seed());
+    store.getState().setAutoSweep(true);
+    const data = store.getState().data;
+    const echo = structuredClone(data);
+    store.getState().receive(echo, 'owner-uid');
+    expect(store.getState().data).toBe(data);
+    expect(store.getState().serverData).toBe(echo);
+  });
+
+  test('a refused commit restores serverData and toasts why', async () => {
+    const { writer } = recorder({ commit: async () => ({ ok: false, reason: 'denied' }) });
+    const store = createAppStore(seed(), writer);
+    store.getState().setSession({ role: 'member', switches: DEFAULT_SWITCHES });
+    store.getState().setAllocation('leica', 5_000_000);
+    expect(store.getState().data).not.toBe(store.getState().serverData);
+    await vi.runAllTimersAsync();
+    expect(store.getState().data).toBe(store.getState().serverData);
+    expect(store.getState().toasts.at(-1)!.text).toBe('Not saved. The owner has turned off goal changes.');
+  });
+
+  test('a refused drag toasts once', async () => {
+    const commit = vi.fn<FundWriter['commit']>(async () => ({ ok: false, reason: 'denied' }));
+    const store = createAppStore(seed(), recorder({ commit }).writer);
+    for (let i = 1; i <= 20; i++) store.getState().setDiscretionaryBudget(9_500_000 - i * 100_000);
+    await vi.runAllTimersAsync();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(store.getState().toasts.map((t) => t.text)).toEqual(['Not saved. The server refused the change.']);
+  });
+
+  test.each<[WriteResult, string]>([
+    [{ ok: false, reason: 'denied' }, 'Not saved. The server refused the change.'],
+    [{ ok: false, reason: 'offline' }, 'Not saved. Check your connection.'],
+    [{ ok: false, reason: 'failed' }, 'Not saved. Check your connection and try again.'],
+  ])('an owner whose commit ends %o reads "%s"', async (result, text) => {
+    const store = createAppStore(seed(), recorder({ commit: async () => result }).writer);
+    store.getState().setAutoSweep(true);
+    await vi.runAllTimersAsync();
+    expect(store.getState().data).toBe(store.getState().serverData);
+    expect(store.getState().toasts.at(-1)!.text).toBe(text);
+  });
+
+  test('a capped deposit toasts what the server added, and its Undo reverses that amount', async () => {
+    const server = leicaNeeds(300_000);
+    const { writer } = recorder({
+      transact: async (plan) => {
+        const planned = plan(server)!;
+        return { ok: true, ...planned, changeId: 'change-9' };
+      },
+    });
+    const store = createAppStore(seed(), writer);
+    expect(store.getState().quickFund('leica', 500_000)).toBe(true);
+    expect(store.getState().toasts.at(-1)!.text).toBe(`Added ${formatMoney(500_000)} to Leica Q3.`);
+    await vi.runAllTimersAsync();
+    const toast = store.getState().toasts.at(-1)!;
+    expect(toast.text).toBe(`Added ${formatMoney(300_000)} to Leica Q3, all it still needed.`);
+    expect(toast.undo).toMatchObject({ before: server, changeId: 'change-9', text: `added ${formatMoney(300_000)} to Leica Q3.` });
+    expect(moneyDeltas(toast.undo!.before, toast.undo!.after)['goals/leica']).toBe(300_000);
+  });
+
+  test('a refused deposit toasts why and restores serverData', async () => {
+    const { writer } = recorder({ transact: async () => ({ ok: false, reason: 'refused' }) });
+    const store = createAppStore(seed(), writer);
+    expect(store.getState().quickFund('leica', 500_000)).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(store.getState().data).toBe(store.getState().serverData);
+    expect(store.getState().toasts.at(-1)!.text).toBe(`Not added. The vaults no longer hold ${formatMoney(500_000)} to spend.`);
+    expect(store.getState().toasts.at(-1)!.undo).toBeUndefined();
+  });
+
+  describe('every action passes its area, kind and activity phrase to the writer', () => {
+    type S = ReturnType<ReturnType<typeof createAppStore>['getState']>;
+    const cases: [string, ((s: S) => void) | null, (s: S) => void, Partial<ChangeMeta>][] = [
+      ['quickFund', null, (s) => s.quickFund('leica', 500_000), { area: 'deposits', kind: 'move', text: `added ${formatMoney(500_000)} to Leica Q3.`, subject: 'quickFund:leica' }],
+      ['setPrimary', null, (s) => s.setPrimary('tokyo'), { area: 'goals', kind: 'edit', text: 'made Tokyo the primary focus.', subject: 'setPrimary:tokyo' }],
+      ['setPrimary to none', null, (s) => s.setPrimary(null), { area: 'goals', kind: 'edit', text: 'cleared the primary focus.', subject: 'setPrimary' }],
+      ['setAllocation', null, (s) => s.setAllocation('leica', 5_000_000), { area: 'goals', kind: 'edit', text: `set Leica Q3 to ${formatMoney(5_000_000)} a month.`, subject: 'setAllocation:leica' }],
+      ['setDiscretionaryBudget', null, (s) => s.setDiscretionaryBudget(9_000_000), { area: 'goals', kind: 'edit', text: `set the spending budget to ${formatMoney(9_000_000)} a month.`, subject: 'setDiscretionaryBudget' }],
+      ['restoreAllocations', null, (s) => s.restoreAllocations({ leica: 3_000_000 }), { area: 'goals', kind: 'edit', text: 'restored the allocations.', subject: 'restoreAllocations' }],
+      ['assignUnassigned', null, (s) => s.assignUnassigned('tokyo'), { area: 'goals', kind: 'edit', text: `assigned ${formatMoney(3_082_100)} a month to Tokyo.`, subject: 'assignUnassigned:tokyo' }],
+      ['rebalance', (s) => s.setAllocation('leica', 7_000_000), (s) => s.rebalance('leica', 'reserve', 2_500_000), { area: 'goals', kind: 'edit', text: `moved ${formatMoney(2_500_000)} a month from Reserve to Leica Q3.`, subject: 'rebalance:leica' }],
+      ['setAutoSweep on', null, (s) => s.setAutoSweep(true), { area: 'goals', kind: 'edit', text: 'turned auto-sweep on.', subject: 'setAutoSweep' }],
+      ['setAutoSweep off', (s) => s.setAutoSweep(true), (s) => s.setAutoSweep(false), { area: 'goals', kind: 'edit', text: 'turned auto-sweep off.', subject: 'setAutoSweep' }],
+      ['addGoal', null, (s) => s.addGoal(newGoal), { area: 'goals', kind: 'edit', text: 'added the goal Fellow Ode Grinder.', subject: 'addGoal:fellow-ode-grinder' }],
+      ['addGoal with starting cents', null, (s) => s.addGoal({ ...newGoal, startingCents: 1_000_000 }), { area: 'goals', kind: 'move', text: 'added the goal Fellow Ode Grinder.', subject: 'addGoal:fellow-ode-grinder' }],
+      ['deleteGoal', null, (s) => s.deleteGoal('leica'), { area: 'goals', kind: 'move', text: 'deleted Leica Q3.', subject: 'deleteGoal:leica' }],
+      ['markPurchased', null, (s) => s.markPurchased('leica'), { area: 'goals', kind: 'spend', text: 'marked Leica Q3 purchased.', subject: 'markPurchased:leica' }],
+      ['toggleRedirect on', null, (s) => s.toggleRedirect('wine'), { area: 'goals', kind: 'edit', text: 'redirected Wine club to the primary focus.', subject: 'toggleRedirect:wine' }],
+      ['toggleRedirect off', (s) => s.toggleRedirect('wine'), (s) => s.toggleRedirect('wine'), { area: 'goals', kind: 'edit', text: 'stopped redirecting Wine club.', subject: 'toggleRedirect:wine' }],
+      ['sealVault', null, (s) => s.sealVault('money-market'), { area: 'vaults', kind: 'edit', text: 'sealed Money Market Fund.', subject: 'sealVault:money-market' }],
+      ['unsealVault', null, (s) => s.unsealVault('t-bills'), { area: 'vaults', kind: 'edit', text: 'broke the seal on Treasury Bill Ladder.', subject: 'unsealVault:t-bills' }],
+      ['triggerRule', null, (s) => s.triggerRule('skip-dining'), { area: 'rules', kind: 'move', text: `ran Skip a food delivery: ${formatMoney(150_000)} moved to Leica Q3.`, subject: 'triggerRule:skip-dining' }],
+      ['addRule', null, (s) => s.addRule(newRule), { area: 'rules', kind: 'edit', text: 'added the rule Skip Daraz.', subject: 'addRule:rule-skip-daraz' }],
+      ['toggleRule', null, (s) => s.toggleRule('skip-dining'), { area: 'rules', kind: 'edit', text: 'turned Skip a food delivery off.', subject: 'toggleRule:skip-dining' }],
+      ['deleteRule', null, (s) => s.deleteRule('skip-dining'), { area: 'rules', kind: 'edit', text: 'deleted the rule Skip a food delivery.', subject: 'deleteRule:skip-dining' }],
+      ['restoreBackup', null, (s) => s.restoreBackup({ ...seed(), autoSweep: true }), { area: 'backups', kind: 'replace', text: 'restored a backup.', subject: 'restoreBackup' }],
+      ['resetDemo', (s) => s.setAutoSweep(true), (s) => s.resetDemo(), { area: 'backups', kind: 'replace', text: 'reset the fund to demo data.', subject: 'resetDemo' }],
+      ['undo of a deposit', (s) => s.quickFund('leica', 500_000), (s) => s.undoToast(s.toasts.at(-1)!.id), { area: 'deposits', kind: 'move', text: `undid a change (added ${formatMoney(500_000)} to Leica Q3).`, undoes: 'change-1' }],
+      ['undo of a purchase', (s) => s.markPurchased('embody'), (s) => s.undoToast(s.toasts.at(-1)!.id), { area: 'goals', kind: 'spend', text: 'undid a change (marked Embody purchased).', undoes: 'change-1' }],
+      ['undo of a rule deletion', (s) => s.deleteRule('skip-dining'), (s) => s.undoToast(s.toasts.at(-1)!.id), { area: 'rules', kind: 'edit', text: 'undid a change (deleted the rule Skip a food delivery).' }],
+      ['undo of a restore', (s) => s.restoreBackup({ ...seed(), autoSweep: true }), (s) => s.undoToast(s.toasts.at(-1)!.id), { area: 'backups', kind: 'replace', text: 'undid a change (restored a backup).' }],
+    ];
+    test.each(cases)('%s', async (_name, setup, action, expected) => {
+      const { writer, metas } = recorder();
+      const store = createAppStore(seed(), writer);
+      if (setup) {
+        setup(store.getState());
+        await vi.runAllTimersAsync();
+      }
+      const count = metas.length;
+      action(store.getState());
+      await vi.runAllTimersAsync();
+      expect(metas.length).toBe(count + 1);
+      expect(metas.at(-1)).toMatchObject(expected);
+      if (!('undoes' in expected)) expect(metas.at(-1)).not.toHaveProperty('undoes');
+    });
+  });
+
+  test('an Undo clicked before its deposit lands waits for the change id', async () => {
+    const { writer, metas } = recorder();
+    const store = createAppStore(seed(), writer);
+    const before = store.getState().data;
+    store.getState().quickFund('leica', 500_000);
+    store.getState().undoToast(store.getState().toasts.at(-1)!.id);
+    expect(store.getState().data).toBe(before);
+    await vi.runAllTimersAsync();
+    expect(metas.map((m) => m.undoes)).toEqual([undefined, 'change-1']);
+  });
+
+  test("Undo is refused after the other person moved the cents it needs, naming them", async () => {
+    const store = createAppStore(seed(), recorder().writer);
+    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Ann', 'sam-uid': 'Sam' } });
+    store.getState().deleteGoal('leica');
+    await vi.runAllTimersAsync();
+    const after = store.getState().data;
+    // Sam's Rs 720,000 to Reserve leaves fixed-deposit short of Leica's savings.
+    const fromSam = applyDeposit(after, 'reserve', planDeposit(after, 'reserve', 72_000_000)!);
+    store.getState().receive(fromSam, 'sam-uid');
+    store.getState().undoToast(store.getState().toasts.at(-1)!.id);
+    expect(store.getState().data).toBe(fromSam);
+    expect(store.getState().toasts.at(-1)!.text).toBe('Undo is not possible. Sam changed this since.');
+    expect(store.getState().toasts.some((t) => t.undo)).toBe(false);
+  });
+
+  test('Undo refused after a change from another window of the same person says so', () => {
+    const store = createAppStore(seed(), recorder().writer);
+    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Ann' } });
+    store.getState().restoreBackup({ ...seed(), autoSweep: true });
+    store.getState().receive({ ...store.getState().data, autoSweep: false, primaryGoalId: 'tokyo' }, 'owner-uid');
+    store.getState().undoToast(store.getState().toasts.at(-1)!.id);
+    expect(store.getState().toasts.at(-1)!.text).toBe('Undo is not possible. It changed in another window since.');
+  });
+
+  test('the store never calls localStorage.setItem for fluff-fund/state@1', async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: () => {} });
+    const { appStore } = await import('./store');
+    appStore.getState().quickFund('leica', 500_000);
+    appStore.getState().setAllocation('tokyo', 5_000_000);
+    appStore.getState().resetDemo();
+    const store = createAppStore(seed());
+    store.getState().deleteGoal('leica');
+    store.getState().resetDemo();
+    await vi.runAllTimersAsync();
+    expect(setItem).not.toHaveBeenCalledWith('fluff-fund/state@1', expect.anything());
+    expect(appStore.getState().session.status).toBe('starting');
   });
 });

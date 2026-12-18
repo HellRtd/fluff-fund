@@ -1,7 +1,9 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { canChange, DEFAULT_SWITCHES, offReason, type Area, type Role, type Switches } from '../lib/access';
 import { applyDeposit, applyFundedRules, clampAllocation, planDeposit } from '../lib/finance';
 import { formatDate } from '../lib/dates';
+import { diffDocs, moneyDeltas } from '../lib/fundDocs';
 import { formatMoney, type Cents } from '../lib/money';
 import { planTrigger, type NewRuleInput } from '../lib/rules';
 import { clampDiscretionary, withBudgetInLimit } from '../lib/router';
@@ -16,10 +18,24 @@ import {
   toggleRedirectItem,
 } from '../lib/transitions';
 import { createSeedState } from '../lib/seed';
+import { planUndo, type UndoRecord } from '../lib/undo';
 import { now, today, useToday } from './clock';
+import { coalescingWriter } from './coalesce';
+import { nullWriter, type ChangeArea, type ChangeKind, type ChangeMeta, type FundWriter, type WriteResult } from './fundWriter';
 import { modelFor } from './model';
-import { loadState, safeLocalStorage, saveState } from '../lib/storage';
 import type { AppState, Model, NewGoalInput } from '../lib/types';
+
+export type SessionStatus = 'starting' | 'signed-out' | 'no-access' | 'not-set-up' | 'choose' | 'ready' | 'invalid' | 'failed';
+
+/** The signed-in person and what they may change. `names` maps each uid to the name copy uses. */
+export interface Session {
+  status: SessionStatus;
+  uid: string | null;
+  role: Role;
+  switches: Switches;
+  online: boolean;
+  names: Record<string, string>;
+}
 
 export interface UiState {
   drawer: { open: boolean; tab: 'allocate' | 'new'; focusGoalId: string | null };
@@ -35,13 +51,17 @@ export interface UiState {
 export interface Toast {
   id: string;
   text: string;
-  undo?: AppState;
+  undo?: UndoRecord;
   /** Undo replaces the whole data set, so views that keep a baseline start a new one. */
   rebase?: boolean;
 }
 
 export interface AppStore {
+  /** The fund on screen: the server's copy plus this window's changes still on their way. */
   data: AppState;
+  /** The fund as the last snapshot held it. A refused or failed write puts it back on screen. */
+  serverData: AppState;
+  session: Session;
   ui: UiState;
   toasts: Toast[];
   quickFund(goalId: string, cents: Cents): boolean;
@@ -70,12 +90,19 @@ export interface AppStore {
   /** Replaces the data with a parsed backup, with a toast whose Undo brings the old data back. */
   restoreBackup(state: AppState): void;
   resetDemo(): void;
+  /** Takes a snapshot of the fund. `changedBy` is the uid that wrote its latest change. */
+  receive(state: AppState, changedBy: string | null): void;
+  setSession(patch: Partial<Session>): void;
+  /** The writer every change goes through. The store merges each subject's commits per 250 ms pause itself. */
+  setWriter(writer: FundWriter): void;
+  /** False while offline, and for a member while the owner has the area's switch off. */
+  can(area: Area): boolean;
   openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
   closeDrawer(): void;
   setDrawerTab(tab: 'allocate' | 'new'): void;
   setOpenVault(id: string | null): void;
   clearHighlight(): void;
-  pushToast(text: string, undo?: AppState): void;
+  pushToast(text: string, undo?: UndoRecord): void;
   dismissToast(id: string): void;
   undoToast(id: string): void;
   setLivePaused(paused: boolean): void;
@@ -83,6 +110,8 @@ export interface AppStore {
 }
 
 const MAX_TOASTS = 3;
+const OFFLINE = 'Offline. Changes are paused until you reconnect.';
+const SERVER_REFUSED = 'Not saved. The server refused the change.';
 
 const initialUi = (): UiState => ({
   drawer: { open: false, tab: 'allocate', focusGoalId: null },
@@ -94,158 +123,365 @@ const initialUi = (): UiState => ({
   resetId: 0,
 });
 
-export function createAppStore(initial: AppState): StoreApi<AppStore> {
+const initialSession = (): Session => ({
+  status: 'starting',
+  uid: null,
+  role: 'owner',
+  switches: DEFAULT_SWITCHES,
+  online: true,
+  names: {},
+});
+
+/** A change as the writer gets it: the settled next state and its change record's meta. */
+type Planned = { state: AppState; meta: ChangeMeta };
+
+const change = (area: Area, kind: ChangeKind, text: string, subject: string): ChangeMeta => ({ area, kind, text, subject });
+
+/** An Undo's activity phrase: the original's phrase, without its final period, in brackets. */
+const undoPhrase = (text: string): string => `undid a change (${text.replace(/\.$/, '')}).`;
+
+export function createAppStore(initial: AppState, writer: FundWriter = nullWriter): StoreApi<AppStore> {
   let toastSeq = 0;
+  let out = coalescingWriter(writer);
+  /** The uid behind the last snapshot that changed the fund. A refused Undo names that person. */
+  let lastChangedBy: string | null = null;
+  /** Each Undo record's write: the record the server landed, with its change id, or null when it failed. */
+  const landing = new WeakMap<UndoRecord, Promise<UndoRecord | null>>();
+  /** Failed results already answered: every commit merged into one write resolves with the same result. */
+  const answered = new WeakSet<WriteResult>();
 
   return createStore<AppStore>()((set, get) => {
-    // Undo restores a whole snapshot, so a toast keeps its Undo only until the next change to the data.
+    // A toast keeps its Undo only until the next change this window makes.
     const withoutUndo = (toasts: Toast[]): Toast[] => toasts.map(({ undo: _undo, ...rest }) => rest);
-    const toastPatch = (s: AppStore, text: string, undo?: AppState) => ({
-      toasts: [...withoutUndo(s.toasts), { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
+    const announceIn = (s: AppStore, text: string) => ({
       ui: { ...s.ui, announcement: text, announcementId: s.ui.announcementId + 1 },
+    });
+    const toastPatch = (s: AppStore, text: string, undo?: UndoRecord) => ({
+      toasts: [...withoutUndo(s.toasts), { id: `toast-${++toastSeq}`, text, ...(undo ? { undo } : {}) }].slice(-MAX_TOASTS),
+      ...announceIn(s, text),
     });
     // Every write keeps the buffer within its limit: a change that lowers the limit (an un-redirect) lowers the buffer.
     const settle = (data: AppState) => withBudgetInLimit(applyFundedRules(data));
-    const commit = (data: AppState) => set((s) => ({ data: settle(data), toasts: withoutUndo(s.toasts) }));
-    const commitWithToast = (data: AppState, text: string, undo: AppState) =>
-      set((s) => ({ data: settle(data), ...toastPatch(s, text, undo) }));
-    // Allocation moves are undone in the drawer, so these announce without a toast (spec §11.3).
-    const commitAndAnnounce = (data: AppState, text: (next: AppState) => string) =>
-      set((s) => {
-        const next = settle(data);
-        return {
-          data: next,
-          toasts: withoutUndo(s.toasts),
-          ui: { ...s.ui, announcement: text(next), announcementId: s.ui.announcementId + 1 },
-        };
+
+    /** True when the person can change `area` now. Otherwise announces why and returns false. */
+    const allowed = (area: Area): boolean => {
+      if (get().can(area)) return true;
+      get().announce(get().session.online ? offReason(area) : OFFLINE);
+      return false;
+    };
+
+    const failText = (area: ChangeArea, reason: 'denied' | 'offline' | 'failed'): string => {
+      if (reason === 'offline') return 'Not saved. Check your connection.';
+      if (reason === 'failed') return 'Not saved. Check your connection and try again.';
+      return get().session.role === 'member' && area !== 'people' ? `Not saved. ${offReason(area)}` : SERVER_REFUSED;
+    };
+
+    /** After a refusal or a failure the server's figures come back, with a toast (P8). */
+    const fail = (text: string) => set((s) => ({ data: s.serverData, ...toastPatch(s, text) }));
+
+    /** Hands one change to the writer. A failure is answered once per write. */
+    const send = (before: AppState, after: AppState, meta: ChangeMeta): Promise<WriteResult> =>
+      out.commit(before, after, meta).then((result) => {
+        if (!result.ok && !answered.has(result)) {
+          answered.add(result);
+          fail(failText(meta.area, result.reason));
+        }
+        return result;
       });
 
+    /**
+     * Runs `plan` again on the server's figures through writer.transact. Resolves with what the server
+     * applied as an Undo record, or with null when it refused or failed and the server's figures came back.
+     */
+    const transact = (before: AppState, plan: (current: AppState) => Planned | null, area: Area, refused: string) => {
+      let serverBefore = before;
+      const onServer = (current: AppState) => {
+        serverBefore = current;
+        return plan(current);
+      };
+      return out.transact(onServer, before).then((result): UndoRecord | null => {
+        if (!result.ok) {
+          fail(result.reason === 'refused' ? refused : failText(area, result.reason));
+          return null;
+        }
+        const { state, meta, changeId } = result;
+        return { before: serverBefore, after: state, area: meta.area, kind: meta.kind, text: meta.text, changeId };
+      });
+    };
+
+    /** Gives a toast's Undo the record the server landed, while the toast still offers the old one. */
+    const swapUndo = (record: UndoRecord, landed: UndoRecord) =>
+      set((s) =>
+        s.toasts.some((t) => t.undo === record)
+          ? { toasts: s.toasts.map((t) => (t.undo === record ? { ...t, undo: landed } : t)) }
+          : s,
+      );
+
+    /** Settles `next`, shows it at once and writes it (P2). The change removes Undo from older toasts (P7). */
+    const commit = (before: AppState, next: AppState, meta: ChangeMeta, patch?: (s: AppStore, after: AppState) => Partial<AppStore>) => {
+      const after = settle(next);
+      set((s) => ({ data: after, toasts: withoutUndo(s.toasts), ...patch?.(s, after) }));
+      void send(before, after, meta);
+    };
+
+    /** Settles and shows the change with a toast whose Undo reverts it. Returns the toast's record. */
+    const showWithToast = (before: AppState, planned: Planned, text: string): UndoRecord => {
+      const after = settle(planned.state);
+      const { area, kind, text: phrase } = planned.meta;
+      const record: UndoRecord = { before, after, area, kind, text: phrase };
+      set((s) => ({ data: after, ...toastPatch(s, text, record) }));
+      return record;
+    };
+
+    /** As commit, with a toast whose Undo reverts the change once it has a change id. */
+    const commitWithToast = (before: AppState, planned: Planned, text: string): void => {
+      const record = showWithToast(before, planned, text);
+      const write = send(before, record.after, planned.meta).then((result) => {
+        if (!result.ok) return null;
+        if (result.changeId === undefined) return record;
+        const landed = { ...record, changeId: result.changeId };
+        swapUndo(record, landed);
+        return landed;
+      });
+      landing.set(record, write);
+    };
+
+    const refusedUndo = (): string => {
+      const { uid, names } = get().session;
+      if (lastChangedBy !== null && lastChangedBy === uid) return 'Undo is not possible. It changed in another window since.';
+      const name = (lastChangedBy !== null && names[lastChangedBy]) || 'The other person';
+      return `Undo is not possible. ${name} changed this since.`;
+    };
+
+    const data = settle(initial);
     return {
-      data: settle(initial),
+      data,
+      serverData: data,
+      session: initialSession(),
       ui: initialUi(),
       toasts: [],
 
       quickFund(goalId, cents) {
+        if (!allowed('deposits')) return false;
         const before = get().data;
-        const plan = planDeposit(before, goalId, cents);
-        if (!plan) return false;
-        const goal = before.goals.find((g) => g.id === goalId)!;
-        commitWithToast(
-          applyDeposit(before, goalId, plan),
-          `Added ${formatMoney(plan.amountCents)} to ${goal.shortName}.`,
-          before,
-        );
+        const amount = planDeposit(before, goalId, cents)?.amountCents;
+        if (amount === undefined) return false;
+        const plan = (current: AppState): Planned | null => {
+          const goal = current.goals.find((g) => g.id === goalId);
+          const deposit = planDeposit(current, goalId, amount);
+          if (!goal || !deposit) return null;
+          return {
+            state: settle(applyDeposit(current, goalId, deposit)),
+            meta: change('deposits', 'move', `added ${formatMoney(deposit.amountCents)} to ${goal.shortName}.`, `quickFund:${goalId}`),
+          };
+        };
+        const name = before.goals.find((g) => g.id === goalId)!.shortName;
+        const record = showWithToast(before, plan(before)!, `Added ${formatMoney(amount)} to ${name}.`);
+        const refused = `Not added. The vaults no longer hold ${formatMoney(amount)} to spend.`;
+        const write = transact(before, plan, 'deposits', refused).then((landed) => {
+          if (!landed) return null;
+          // The other person's deposit can leave the goal needing less: the server then adds only that.
+          const added = moneyDeltas(landed.before, landed.after)[`goals/${goalId}`] ?? 0;
+          if (added < amount) {
+            const text = `Added ${formatMoney(added)} to ${name}, all it still needed.`;
+            set((s) => toastPatch(s, text, s.toasts.some((t) => t.undo === record) ? landed : undefined));
+          } else {
+            swapUndo(record, landed);
+          }
+          return landed;
+        });
+        landing.set(record, write);
         return true;
       },
 
       setPrimary(goalId) {
-        const next = setPrimaryGoal(get().data, goalId);
-        if (next) commit(next);
+        if (!allowed('goals')) return;
+        const before = get().data;
+        const next = setPrimaryGoal(before, goalId);
+        if (!next) return;
+        const goal = before.goals.find((g) => g.id === next.primaryGoalId);
+        const text = goal ? `made ${goal.shortName} the primary focus.` : 'cleared the primary focus.';
+        commit(before, next, change('goals', 'edit', text, goalId === null ? 'setPrimary' : `setPrimary:${goalId}`));
       },
 
       setAllocation(goalId, cents) {
-        const d = get().data;
-        const value = clampAllocation(d, goalId, cents);
-        commit({ ...d, goals: d.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: value } : g)) });
+        const before = get().data;
+        const goal = before.goals.find((g) => g.id === goalId);
+        if (!allowed('goals')) return goal?.allocationCents ?? 0;
+        const value = clampAllocation(before, goalId, cents);
+        if (!goal) return value;
+        commit(
+          before,
+          { ...before, goals: before.goals.map((g) => (g.id === goalId ? { ...g, allocationCents: value } : g)) },
+          change('goals', 'edit', `set ${goal.shortName} to ${formatMoney(value)} a month.`, `setAllocation:${goalId}`),
+        );
         return value;
       },
 
       setDiscretionaryBudget(cents) {
-        const d = get().data;
-        const value = clampDiscretionary(d, cents);
-        if (value !== d.profile.discretionaryBudgetCents) {
-          commit({ ...d, profile: { ...d.profile, discretionaryBudgetCents: value } });
+        const before = get().data;
+        if (!allowed('goals')) return before.profile.discretionaryBudgetCents;
+        const value = clampDiscretionary(before, cents);
+        if (value !== before.profile.discretionaryBudgetCents) {
+          commit(
+            before,
+            { ...before, profile: { ...before.profile, discretionaryBudgetCents: value } },
+            change('goals', 'edit', `set the spending budget to ${formatMoney(value)} a month.`, 'setDiscretionaryBudget'),
+          );
         }
         return value;
       },
 
       restoreAllocations(snapshot) {
-        const d = get().data;
-        commit({
-          ...d,
-          goals: d.goals.map((g) => {
-            const cents = snapshot[g.id];
-            return cents === undefined ? g : { ...g, allocationCents: cents };
-          }),
-        });
+        if (!allowed('goals')) return;
+        const before = get().data;
+        commit(
+          before,
+          {
+            ...before,
+            goals: before.goals.map((g) => {
+              const cents = snapshot[g.id];
+              return cents === undefined ? g : { ...g, allocationCents: cents };
+            }),
+          },
+          change('goals', 'edit', 'restored the allocations.', 'restoreAllocations'),
+        );
       },
 
       assignUnassigned(goalId) {
-        const d = get().data;
-        const result = assignUnassignedTo(d, goalId, today(), modelFor(d, today()));
+        if (!allowed('goals')) return;
+        const before = get().data;
+        const result = assignUnassignedTo(before, goalId, today(), modelFor(before, today()));
         if (!result) return;
-        const goal = d.goals.find((g) => g.id === goalId)!;
-        commitAndAnnounce(result.state, () => `${formatMoney(result.cents)} a month assigned to ${goal.shortName}.`);
+        const goal = before.goals.find((g) => g.id === goalId)!;
+        const amount = formatMoney(result.cents);
+        // Allocation moves are undone in the drawer, so these announce without a toast (spec §11.3).
+        commit(before, result.state, change('goals', 'edit', `assigned ${amount} a month to ${goal.shortName}.`, `assignUnassigned:${goalId}`), (s) =>
+          announceIn(s, `${amount} a month assigned to ${goal.shortName}.`),
+        );
       },
 
       rebalance(goalId, donorId, pullCents) {
-        const d = get().data;
-        const moved = moveAllocation(d, goalId, donorId, pullCents);
+        if (!allowed('goals')) return;
+        const before = get().data;
+        const moved = moveAllocation(before, goalId, donorId, pullCents);
         if (!moved) return;
-        const goal = d.goals.find((g) => g.id === goalId)!;
-        const donor = d.goals.find((g) => g.id === donorId)!;
-        commitAndAnnounce(moved, (next) => {
-          const eta = modelFor(next, today()).goals.find((g) => g.goal.id === goalId)?.etaDate;
+        const goal = before.goals.find((g) => g.id === goalId)!;
+        const donor = before.goals.find((g) => g.id === donorId)!;
+        const amount = formatMoney(pullCents);
+        const meta = change('goals', 'edit', `moved ${amount} a month from ${donor.shortName} to ${goal.shortName}.`, `rebalance:${goalId}`);
+        commit(before, moved, meta, (s, after) => {
+          const eta = modelFor(after, today()).goals.find((g) => g.goal.id === goalId)?.etaDate;
           const when = eta ? `now ${formatDate(eta)}` : 'has no date yet';
-          return `Moved ${formatMoney(pullCents)} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`;
+          return announceIn(s, `Moved ${amount} a month from ${donor.shortName} to ${goal.shortName}. ${goal.shortName} ${when}.`);
         });
       },
 
       setAutoSweep(on) {
-        const d = get().data;
-        if (d.autoSweep !== on) commit({ ...d, autoSweep: on });
+        if (!allowed('goals')) return;
+        const before = get().data;
+        if (before.autoSweep !== on) {
+          commit(before, { ...before, autoSweep: on }, change('goals', 'edit', `turned auto-sweep ${on ? 'on' : 'off'}.`, 'setAutoSweep'));
+        }
       },
 
       addGoal(input) {
-        const created = createGoal(get().data, input, now());
-        if (!created) return null;
-        const { state, id } = created;
-        set((s) => ({ data: settle(state), toasts: withoutUndo(s.toasts), ui: { ...s.ui, highlightGoalId: id } }));
-        return id;
+        if (!allowed('goals')) return null;
+        const before = get().data;
+        const at = now();
+        const plan = (current: AppState): (Planned & { id: string }) | null => {
+          const created = createGoal(current, input, at);
+          if (!created) return null;
+          const state = settle(created.state);
+          const goal = state.goals.find((g) => g.id === created.id)!;
+          const kind = Object.keys(moneyDeltas(current, state)).length > 0 ? 'move' : 'edit';
+          return { id: created.id, state, meta: change('goals', kind, `added the goal ${goal.name}.`, `addGoal:${created.id}`) };
+        };
+        const local = plan(before);
+        if (!local) return null;
+        set((s) => ({ data: local.state, toasts: withoutUndo(s.toasts), ui: { ...s.ui, highlightGoalId: local.id } }));
+        // Starting money is a deposit: the server re-plans it on its own figures.
+        if (input.startingCents > 0) void transact(before, plan, 'goals', SERVER_REFUSED);
+        else void send(before, local.state, local.meta);
+        return local.id;
       },
 
       deleteGoal(id) {
+        if (!allowed('goals')) return;
         const before = get().data;
         const next = removeGoal(before, id);
         if (!next) return;
         const goal = before.goals.find((g) => g.id === id)!;
-        commitWithToast(next, `${goal.shortName} deleted.`, before);
+        commitWithToast(before, { state: next, meta: change('goals', 'move', `deleted ${goal.shortName}.`, `deleteGoal:${id}`) }, `${goal.shortName} deleted.`);
       },
 
       markPurchased(id) {
+        if (!allowed('goals')) return;
         const before = get().data;
         const next = purchaseGoal(before, id);
         if (!next) return;
         const goal = before.goals.find((g) => g.id === id)!;
-        commitWithToast(next, `${goal.shortName} purchased.`, before);
+        const meta = change('goals', 'spend', `marked ${goal.shortName} purchased.`, `markPurchased:${id}`);
+        commitWithToast(before, { state: next, meta }, `${goal.shortName} purchased.`);
       },
 
       toggleRedirect(itemId) {
-        const result = toggleRedirectItem(get().data, itemId);
+        if (!allowed('goals')) return false;
+        const before = get().data;
+        const result = toggleRedirectItem(before, itemId);
         if (!result) return false;
+        const item = before.ledger.find((i) => i.id === itemId)!;
+        const text = result.state.redirectedIds.includes(itemId)
+          ? `redirected ${item.merchant} to the primary focus.`
+          : `stopped redirecting ${item.merchant}.`;
+        const meta = change('goals', 'edit', text, `toggleRedirect:${itemId}`);
         if (result.trimmed) {
-          set((s) => ({ data: settle(result.state), ...toastPatch(s, 'Allocations trimmed to fit your surplus') }));
+          const after = settle(result.state);
+          set((s) => ({ data: after, ...toastPatch(s, 'Allocations trimmed to fit your surplus') }));
+          void send(before, after, meta);
         } else {
-          commit(result.state);
+          commit(before, result.state, meta);
         }
         return true;
       },
 
       sealVault(id) {
-        const d = get().data;
-        commit({ ...d, vaults: d.vaults.map((v) => (v.id === id ? { ...v, sealed: true } : v)) });
+        if (!allowed('vaults')) return;
+        const before = get().data;
+        const vault = before.vaults.find((v) => v.id === id);
+        if (!vault) return;
+        const next = { ...before, vaults: before.vaults.map((v) => (v.id === id ? { ...v, sealed: true } : v)) };
+        commit(before, next, change('vaults', 'edit', `sealed ${vault.name}.`, `sealVault:${id}`));
       },
       unsealVault(id) {
-        const d = get().data;
-        commit({ ...d, vaults: d.vaults.map((v) => (v.id === id ? { ...v, sealed: false } : v)) });
+        if (!allowed('vaults')) return;
+        const before = get().data;
+        const vault = before.vaults.find((v) => v.id === id);
+        if (!vault) return;
+        const next = { ...before, vaults: before.vaults.map((v) => (v.id === id ? { ...v, sealed: false } : v)) };
+        commit(before, next, change('vaults', 'edit', `broke the seal on ${vault.name}.`, `unsealVault:${id}`));
       },
 
       triggerRule(ruleId) {
+        if (!allowed('rules')) return false;
         const before = get().data;
-        const rule = before.rules.find((r) => r.id === ruleId);
-        const next = planTrigger(before, ruleId, now());
-        if (!rule || !next) return false;
-        const moved = next.rules.find((r) => r.id === ruleId)!.movedCents - rule.movedCents;
+        const at = now();
+        const plan = (current: AppState): Planned | null => {
+          const rule = current.rules.find((r) => r.id === ruleId);
+          const next = planTrigger(current, ruleId, at);
+          if (!rule || !next) return null;
+          const moved = next.rules.find((r) => r.id === ruleId)!.movedCents - rule.movedCents;
+          const target =
+            rule.kind === 'skip'
+              ? current.goals.find((g) => g.id === current.primaryGoalId)!.shortName
+              : current.vaults.find((v) => v.id === rule.targetVaultId)!.name;
+          return { state: settle(next), meta: change('rules', 'move', `ran ${rule.label}: ${formatMoney(moved)} moved to ${target}.`, `triggerRule:${ruleId}`) };
+        };
+        const local = plan(before);
+        if (!local) return false;
+        const rule = before.rules.find((r) => r.id === ruleId)!;
+        const ran = local.state.rules.find((r) => r.id === ruleId)!;
+        const moved = ran.movedCents - rule.movedCents;
         let toast: string;
         let spoken: string;
         if (rule.kind === 'skip') {
@@ -254,41 +490,56 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
           spoken = `${toast} Skipped ${rule.merchant ?? 'a purchase'}.`;
         } else {
           const vault = before.vaults.find((v) => v.id === rule.targetVaultId)!;
-          const count = next.rules.find((r) => r.id === ruleId)!.sweptIds.length - rule.sweptIds.length;
+          const count = ran.sweptIds.length - rule.sweptIds.length;
           toast = `${formatMoney(moved)} moved to ${vault.name}.`;
           spoken = `${toast} Rounded up ${count} ${count === 1 ? 'purchase' : 'purchases'}.`;
         }
-        commitWithToast(next, toast, before);
+        const record = showWithToast(before, local, toast);
         get().announce(spoken);
+        const write = transact(before, plan, 'rules', SERVER_REFUSED).then((landed) => {
+          if (landed) swapUndo(record, landed);
+          return landed;
+        });
+        landing.set(record, write);
         return true;
       },
 
       addRule(input) {
-        const created = createRule(get().data, input);
+        if (!allowed('rules')) return null;
+        const before = get().data;
+        const created = createRule(before, input);
         if (!created) return null;
-        commit(created.state);
+        const rule = created.state.rules.find((r) => r.id === created.id)!;
+        commit(before, created.state, change('rules', 'edit', `added the rule ${rule.label}.`, `addRule:${created.id}`));
         return created.id;
       },
 
       toggleRule(id) {
-        const d = get().data;
-        const rule = d.rules.find((r) => r.id === id);
+        if (!allowed('rules')) return;
+        const before = get().data;
+        const rule = before.rules.find((r) => r.id === id);
         if (!rule) return;
-        commitAndAnnounce(
-          { ...d, rules: d.rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)) },
-          () => `${rule.label} ${rule.enabled ? 'off' : 'on'}.`,
+        const state = rule.enabled ? 'off' : 'on';
+        commit(
+          before,
+          { ...before, rules: before.rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)) },
+          change('rules', 'edit', `turned ${rule.label} ${state}.`, `toggleRule:${id}`),
+          (s) => announceIn(s, `${rule.label} ${state}.`),
         );
       },
 
       deleteRule(id) {
+        if (!allowed('rules')) return;
         const before = get().data;
         const rule = before.rules.find((r) => r.id === id);
         if (!rule) return;
-        commitWithToast({ ...before, rules: before.rules.filter((r) => r.id !== id) }, `${rule.label} deleted.`, before);
+        const next = { ...before, rules: before.rules.filter((r) => r.id !== id) };
+        commitWithToast(before, { state: next, meta: change('rules', 'edit', `deleted the rule ${rule.label}.`, `deleteRule:${id}`) }, `${rule.label} deleted.`);
       },
 
       restoreBackup(state) {
-        commitWithToast(state, 'Backup restored.', get().data);
+        if (!allowed('backups')) return;
+        commitWithToast(get().data, { state, meta: change('backups', 'replace', 'restored a backup.', 'restoreBackup') }, 'Backup restored.');
         // The routing canvas keeps the opening budget for its Restore button; a new data set needs a new one.
         set((s) => ({
           toasts: s.toasts.map((t, i) => (i === s.toasts.length - 1 ? { ...t, rebase: true } : t)),
@@ -297,8 +548,35 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       },
 
       resetDemo() {
-        set({ data: createSeedState(now()), toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId, resetId: get().ui.resetId + 1 } });
-        saveState(safeLocalStorage(), get().data);
+        if (!allowed('backups')) return;
+        const before = get().data;
+        const seed = createSeedState(now());
+        set({ data: seed, toasts: [], ui: { ...initialUi(), announcementId: get().ui.announcementId, resetId: get().ui.resetId + 1 } });
+        void send(before, seed, change('backups', 'replace', 'reset the fund to demo data.', 'resetDemo'));
+      },
+
+      receive(state, changedBy) {
+        const { serverData, data: shown } = get();
+        // A snapshot can differ from the last only in the fund's change stamp; then nothing updates (P3).
+        if (diffDocs(serverData, state).length === 0) return;
+        lastChangedBy = changedBy;
+        // The echo of this window's own write keeps the data object, so the model is not computed again.
+        set({ serverData: state, data: diffDocs(shown, state).length === 0 ? shown : state });
+      },
+
+      setSession(patch) {
+        set((s) => ({ session: { ...s.session, ...patch } }));
+      },
+
+      setWriter(next) {
+        const previous = out;
+        out = coalescingWriter(next);
+        void previous.flush();
+      },
+
+      can(area) {
+        const { online, role, switches } = get().session;
+        return online && canChange(role, switches, area);
       },
 
       openDrawer(tab, focusGoalId) {
@@ -326,12 +604,36 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
       undoToast(id) {
         const toast = get().toasts.find((t) => t.id === id);
         if (!toast) return;
+        const record = toast.undo;
+        if (!record) {
+          set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+          get().announce('Undone.');
+          return;
+        }
+        // The store makes no people changes, so their records never reach a toast.
+        if (record.area === 'people' || !allowed(record.area)) return;
+        const before = get().data;
+        const outcome = planUndo(record, before);
+        if ('refused' in outcome) {
+          set((s) => toastPatch(s, refusedUndo()));
+          return;
+        }
+        // The record's `before` was the live data, so it is settled already.
+        const after = outcome.state === record.before ? record.before : settle(outcome.state);
         set((s) => ({
-          data: toast.undo ?? s.data,
+          data: after,
           toasts: s.toasts.filter((t) => t.id !== id),
-          ...(toast.rebase && toast.undo ? { ui: { ...s.ui, resetId: s.ui.resetId + 1 } } : {}),
+          ...(toast.rebase ? { ui: { ...s.ui, resetId: s.ui.resetId + 1 } } : {}),
         }));
         get().announce('Undone.');
+        // An Undo clicked before its change landed waits for the change id. A change that never landed
+        // needs no Undo: its failure already put the server's figures back.
+        void (landing.get(record) ?? Promise.resolve(record)).then((landed) => {
+          if (!landed) return;
+          const reverses = (landed.kind === 'move' || landed.kind === 'spend') && landed.changeId !== undefined;
+          const meta: ChangeMeta = { area: landed.area, kind: landed.kind, text: undoPhrase(landed.text), subject: `undo:${id}` };
+          void send(before, after, reverses ? { ...meta, undoes: landed.changeId } : meta);
+        });
       },
 
       setLivePaused(paused) {
@@ -344,27 +646,8 @@ export function createAppStore(initial: AppState): StoreApi<AppStore> {
   });
 }
 
-export const appStore = createAppStore(loadState(safeLocalStorage(), now()));
-
-const SAVE_DEBOUNCE_MS = 250;
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-appStore.subscribe((state, prev) => {
-  if (state.data === prev.data) return;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = undefined;
-    saveState(safeLocalStorage(), appStore.getState().data);
-  }, SAVE_DEBOUNCE_MS);
-});
-// A pending debounced save must not be lost when the tab closes or reloads.
-if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => {
-    if (saveTimer === undefined) return;
-    clearTimeout(saveTimer);
-    saveTimer = undefined;
-    saveState(safeLocalStorage(), appStore.getState().data);
-  });
-}
+/** The page's store. It shows the seed until the session delivers the fund; nothing is saved in this browser. */
+export const appStore = createAppStore(createSeedState(now()));
 
 export function useApp<T>(selector: (s: AppStore) => T): T {
   return useStore(appStore, selector);
