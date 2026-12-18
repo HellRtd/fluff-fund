@@ -42,7 +42,7 @@ Every task that reads or writes Firestore uses this layout.
 
 - Every write batch sets `funds/main.changeId` to a new id and `changedBy` to the writer's uid, and creates `changes/{changeId}` in the same batch.
 - A goal or vault whose cents change carries the batch's `changeId`.
-- `order` is the item's index when it was created. Reads sort by `order`, then id.
+- `order` is the item's index in its list. A write that shifts an item's index rewrites its `order`, so stored orders stay 0 to n-1. Reads sort by `order`, then id. Rules accept an `order` change in the item's own area.
 - `area` is one of `deposits`, `goals`, `vaults`, `rules`, `backups`, `people`.
 - `kind` is one of:
   - `move`: the deltas sum to 0.
