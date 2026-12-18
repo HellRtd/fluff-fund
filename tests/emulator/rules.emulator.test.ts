@@ -194,13 +194,23 @@ describe('deposits', () => {
     await assertFails(batchFor(member, seed, after, DEPOSIT).commit());
   });
 
-  test("a deposit drawn from all four vaults stays inside Firestore's read limits", async () => {
+  test("a deposit or a new goal drawn from all four vaults, and its Undo, stay inside Firestore's read limits", async () => {
     const open = withVault(seed, 't-bills', { sealed: false });
     await seedFund(env, { state: open });
-    const after = deposit(open, 'tokyo', 88000000);
-    const batch = batchFor(member, open, after, DEPOSIT);
+    const funded = deposit(open, 'tokyo', 88000000);
+    const batch = batchFor(member, open, funded, DEPOSIT);
     expect(Object.keys(batch.change!.deltas)).toHaveLength(5);
     await assertSucceeds(batch.commit());
+    await assertSucceeds(batchFor(member, funded, open, DEPOSIT, batch.changeId).commit());
+
+    // The Undo of a new goal deletes it: its change record reads 9 documents, the most of any action.
+    const input = { name: 'Studio', category: 'Studio', targetCents: 100000000, startingCents: 88000000, vaultId: 'money-market', allocationCents: 0, makePrimary: false };
+    const added = must(createGoal(open, input, NOW)).state;
+    const meta: Meta = { area: 'goals', kind: 'move', text: 'added the goal Studio.' };
+    const create = batchFor(member, open, added, meta);
+    expect(Object.keys(create.change!.deltas)).toHaveLength(5);
+    await assertSucceeds(create.commit());
+    await assertSucceeds(batchFor(member, added, open, meta, create.changeId).commit());
   });
 
   test('under Deposits the member only draws vaults and raises goals', async () => {
@@ -262,13 +272,17 @@ describe('the switches', () => {
     await assertSucceeds(batchFor(member, seed, after, meta).commit());
   });
 
-  test("the member never writes the ledger; the owner's replace can", async () => {
+  test('the member writes the ledger only through a Backups replace', async () => {
     await setMemberSwitches(env, { ...ALL_ON, backups: false });
     const after: AppState = { ...seed, ledger: seed.ledger.map((i) => (i.id === 'daraz' ? { ...i, note: 'Two pairs' } : i)) };
+    const restore: Meta = { area: 'backups', kind: 'replace', text: 'restored a backup.' };
     for (const area of ['deposits', 'goals', 'vaults', 'rules'] as const) {
       await assertFails(batchFor(member, seed, after, { area, kind: 'edit', text: 'changed a purchase.' }).commit());
     }
-    await assertSucceeds(batchFor(owner, seed, after, { area: 'backups', kind: 'replace', text: 'restored a backup.' }).commit());
+    await assertFails(batchFor(member, seed, after, restore).commit());
+    await setMemberSwitches(env, { backups: true });
+    await assertSucceeds(batchFor(member, seed, after, restore).commit());
+    await assertSucceeds(batchFor(owner, after, seed, restore).commit());
   });
 
   test('the member with Backups on runs a `replace`; with it off it is refused', async () => {
@@ -300,6 +314,116 @@ describe('the switches', () => {
     expect(batch.change!.deltas).toEqual({ 'goals/leica': -198500000 });
     expect(writeAt(batch, 'goals/tokyo').data).toEqual({ order: 0 });
     await assertSucceeds(batch.commit());
+  });
+});
+
+describe('undo', () => {
+  const UNDO_DEPOSIT: Meta = { ...DEPOSIT, text: 'undid a change (added Rs 5,000 to Leica Q3.).' };
+  const PURCHASE: Meta = { area: 'goals', kind: 'spend', text: 'marked Leica Q3 purchased.' };
+  const UNDO_PURCHASE: Meta = { ...PURCHASE, text: 'undid a change (marked Leica Q3 purchased.).' };
+
+  /** Commits the member's Rs 5,000 deposit to Leica. */
+  async function depositFive(): Promise<{ state: AppState; id: string }> {
+    const state = deposit(seed, 'leica', 500000);
+    const batch = batchFor(member, seed, state, DEPOSIT);
+    await assertSucceeds(batch.commit());
+    return { state, id: batch.changeId };
+  }
+
+  /** Commits the member's purchase of Leica. */
+  async function buyLeica(): Promise<{ state: AppState; id: string }> {
+    const state = must(purchaseGoal(seed, 'leica'));
+    const batch = batchFor(member, seed, state, PURCHASE);
+    await assertSucceeds(batch.commit());
+    return { state, id: batch.changeId };
+  }
+
+  test('the member undoes their own Rs 5,000 deposit to Leica, and the cents return to fixed-deposit', async () => {
+    const done = await depositFive();
+    const undo = batchFor(member, done.state, seed, UNDO_DEPOSIT, done.id);
+    expect(undo.changeId).toBe(`undo-${done.id}`);
+    expect(undo.change!.deltas).toEqual({ 'goals/leica': -500000, 'vaults/fixed-deposit': 500000 });
+    await assertSucceeds(undo.commit());
+    expect((await getDoc(doc(member.db, `${FUND}/vaults/fixed-deposit`))).get('freeCashCents')).toBe(12000000);
+    expect((await getDoc(doc(member.db, `${FUND}/goals/leica`))).get('savedCents')).toBe(198500000);
+  });
+
+  test('the same reverse move without an Undo record is refused', async () => {
+    const done = await depositFive();
+    await assertFails(batchFor(member, done.state, seed, UNDO_DEPOSIT).commit());
+    // `undoes` on a record whose id lacks the undo- prefix is refused too.
+    const named = batchFor(member, done.state, seed, UNDO_DEPOSIT);
+    named.change!.undoes = done.id;
+    await assertFails(named.commit());
+  });
+
+  test('a second Undo of the same deposit is refused', async () => {
+    const done = await depositFive();
+    await assertSucceeds(batchFor(member, done.state, seed, UNDO_DEPOSIT, done.id).commit());
+    const again = forgedDeposit(seed, 'fixed-deposit', -500000);
+    await assertFails(batchFor(member, seed, again, UNDO_DEPOSIT, done.id).commit());
+    // Under another record id, the Undo is refused too: the id must be undo-{the original's id}.
+    const renamed = batchFor(member, seed, again, UNDO_DEPOSIT, 'another-id');
+    renamed.change!.undoes = done.id;
+    await assertFails(renamed.commit());
+  });
+
+  test("an Undo whose deltas differ from minus the original's is refused", async () => {
+    const done = await depositFive();
+    const partial = forgedDeposit(done.state, 'fixed-deposit', -400000);
+    await assertFails(batchFor(member, done.state, partial, UNDO_DEPOSIT, done.id).commit());
+    const elsewhere = forgedDeposit(done.state, 'buffer', -500000);
+    await assertFails(batchFor(member, done.state, elsewhere, UNDO_DEPOSIT, done.id).commit());
+  });
+
+  test('the member undoes a deposit that funded Leica, restoring its allocation and the primary goal', async () => {
+    const funded = deposit(seed, 'leica', 16500000);
+    const batch = batchFor(member, seed, funded, DEPOSIT);
+    await assertSucceeds(batch.commit());
+    await assertFails(batchFor(member, funded, seed, UNDO_DEPOSIT).commit());
+    await assertSucceeds(batchFor(member, funded, seed, UNDO_DEPOSIT, batch.changeId).commit());
+    expect((await getDoc(doc(member.db, FUND))).get('primaryGoalId')).toBe('leica');
+    expect((await getDoc(doc(member.db, `${FUND}/goals/leica`))).get('allocationCents')).toBe(4000000);
+  });
+
+  test('the member with Savings rules on undoes a skip rule run; the reverse without an Undo is refused', async () => {
+    await setMemberSwitches(env, { rules: true });
+    const ran = must(planTrigger(seed, 'skip-dining', NOW));
+    const meta: Meta = { area: 'rules', kind: 'move', text: 'ran Skip a food delivery: Rs 1,500 moved to Leica Q3.' };
+    const batch = batchFor(member, seed, ran, meta);
+    await assertSucceeds(batch.commit());
+    await assertFails(batchFor(member, ran, seed, meta).commit());
+    await assertSucceeds(batchFor(member, ran, seed, meta, batch.changeId).commit());
+  });
+
+  test('the member with Goals on undoes a purchase of Leica, recreating it with its savedCents', async () => {
+    const bought = await buyLeica();
+    const undo = batchFor(member, bought.state, seed, UNDO_PURCHASE, bought.id);
+    expect(undo.change!.deltas).toEqual({ 'goals/leica': 198500000 });
+    await assertSucceeds(undo.commit());
+    const leica = await getDoc(doc(member.db, `${FUND}/goals/leica`));
+    expect(leica.get('savedCents')).toBe(198500000);
+    expect(leica.get('order')).toBe(0);
+  });
+
+  test('a spend recreate without an Undo record is refused', async () => {
+    const bought = await buyLeica();
+    await assertFails(batchFor(member, bought.state, seed, UNDO_PURCHASE).commit());
+    await assertFails(batchFor(owner, bought.state, seed, UNDO_PURCHASE).commit());
+  });
+
+  test('an Undo that names a different area or kind than the original is refused', async () => {
+    const done = await depositFive();
+    // Goals is on and would allow this reverse move; only the area differs from the deposit's.
+    await assertFails(batchFor(member, done.state, seed, { ...UNDO_DEPOSIT, area: 'goals' }, done.id).commit());
+
+    const raised = withGoal(seed, 'leica', { allocationCents: 5000000 });
+    const edit = batchFor(member, seed, raised, { area: 'goals', kind: 'edit', text: 'set Leica Q3 to Rs 50,000 a month.' });
+    await assertSucceeds(edit.commit());
+    const asMove: Meta = { area: 'goals', kind: 'move', text: 'undid a change (set Leica Q3 to Rs 50,000 a month.).' };
+    await assertFails(batchFor(member, raised, seed, asMove, edit.changeId).commit());
+    // Only a move or a spend has an Undo record; an edit's reversal is a plain edit.
+    await assertFails(batchFor(member, raised, seed, { ...asMove, kind: 'edit' }, edit.changeId).commit());
   });
 });
 

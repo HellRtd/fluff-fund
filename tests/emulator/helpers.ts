@@ -128,6 +128,8 @@ export interface ChangeRecord {
   kind: ChangeKind;
   text: string;
   deltas: Record<string, number>;
+  /** On an Undo only: the id of the change it reverses. */
+  undoes?: string;
 }
 
 export interface Meta {
@@ -158,10 +160,17 @@ export function writeAt(batch: FundBatch, path: string): PlannedWrite {
 
 /**
  * The Data contract around `writes`: the fund doc gets a new changeId and changedBy, and
- * changes/{changeId} records who, when, the area, kind, text and money deltas.
+ * changes/{changeId} records who, when, the area, kind, text and money deltas. An Undo of change
+ * `undoes` is written as changes/undo-{undoes} and carries `undoes`.
  */
-export function fundBatch(ctx: Ctx, writes: PlannedWrite[], meta: Meta, deltas: Record<string, number> = {}): FundBatch {
-  const changeId = randomUUID();
+export function fundBatch(
+  ctx: Ctx,
+  writes: PlannedWrite[],
+  meta: Meta,
+  deltas: Record<string, number> = {},
+  undoes?: string,
+): FundBatch {
+  const changeId = undoes === undefined ? randomUUID() : `undo-${undoes}`;
   const stamp = { changeId, changedBy: ctx.uid };
   const fund = writes.find((w) => w.path === FUND);
   if (fund) fund.data = { ...fund.data, ...stamp };
@@ -169,7 +178,7 @@ export function fundBatch(ctx: Ctx, writes: PlannedWrite[], meta: Meta, deltas: 
   const batch: FundBatch = {
     changeId,
     writes,
-    change: { by: ctx.uid, at: serverTimestamp(), ...meta, deltas },
+    change: { by: ctx.uid, at: serverTimestamp(), ...meta, deltas, ...(undoes === undefined ? {} : { undoes }) },
     async commit() {
       const out = writeBatch(ctx.db);
       for (const w of batch.writes) {
@@ -188,9 +197,10 @@ export function fundBatch(ctx: Ctx, writes: PlannedWrite[], meta: Meta, deltas: 
 /**
  * The batch that turns `before` into `after`, built with diffDocs and moneyDeltas. With `before` null
  * it creates the fund. A goal or vault whose cents change carries the batch's changeId. A `replace`
- * records no deltas, since a restore can change more than the 5 the contract allows.
+ * records no deltas, since a restore can change more than the 5 the contract allows. With `undoes`,
+ * the batch is the Undo of that change.
  */
-export function batchFor(ctx: Ctx, before: AppState | null, after: AppState, meta: Meta): FundBatch {
+export function batchFor(ctx: Ctx, before: AppState | null, after: AppState, meta: Meta, undoes?: string): FundBatch {
   const deltas = before && meta.kind !== 'replace' ? moneyDeltas(before, after) : {};
   let writes: PlannedWrite[];
   if (before) {
@@ -202,7 +212,7 @@ export function batchFor(ctx: Ctx, before: AppState | null, after: AppState, met
       for (const [id, data] of Object.entries(docs[c])) writes.push({ path: `${FUND}/${c}/${id}`, op: 'set', data });
     }
   }
-  const batch = fundBatch(ctx, writes, meta, deltas);
+  const batch = fundBatch(ctx, writes, meta, deltas, undoes);
   for (const w of batch.writes) {
     const key = w.path.slice(FUND.length + 1);
     if (w.op !== 'delete' && key in deltas) w.data = { ...w.data, changeId: batch.changeId };

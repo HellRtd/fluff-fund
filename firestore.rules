@@ -6,9 +6,9 @@ rules_version = '2';
 //
 // Every write batch sets funds/main.changeId to a new id and creates changes/{changeId}. Each document
 // write in the batch reads that change record: its area names the fields that may change, its kind and
-// deltas say how money may move, for the owner as for the member. The largest batch the app sends, a
-// deposit drawn from four vaults, reads 7 documents in one write and 8 distinct ones in all. Firestore
-// allows 10 and 20; repeated reads of one document count once.
+// deltas say how money may move, for the owner as for the member. The batch with the most reads, the
+// Undo of a new goal funded from four vaults, makes 9 get, getAfter and exists calls in its change
+// record's rule and 10 distinct ones in all. Firestore allows 10 and 20, and counts a repeated call once.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -45,7 +45,7 @@ service cloud.firestore {
     function changeCreate(id, c) {
       return signedIn()
         && c.keys().hasAll(['by', 'at', 'area', 'kind', 'text', 'deltas'])
-        && c.keys().hasOnly(['by', 'at', 'area', 'kind', 'text', 'deltas'])
+        && c.keys().hasOnly(['by', 'at', 'area', 'kind', 'text', 'deltas', 'undoes'])
         && c.by == request.auth.uid
         && c.at == request.time
         && c.area in ['deposits', 'goals', 'vaults', 'rules', 'backups', 'people']
@@ -54,7 +54,33 @@ service cloud.firestore {
         && c.deltas is map && c.deltas.size() <= 5
         && getAfter(fundPath()).data.changeId == id
         && (isOwner() || memberMay(c.area, c.kind))
-        && deltasHold(id, c.kind, c.deltas);
+        && deltasHold(id, c.kind, c.deltas)
+        && (id.matches('undo-.+') ? undoHolds(id, c) : !c.keys().hasAny(['undoes']));
+    }
+
+    // An Undo reverses one earlier move or spend: changes/undo-{id} with `undoes: id`, the original's
+    // area and kind, and each of its deltas negated. Change records are create-only, so a change is
+    // undone at most once. Only an Undo lifts the one-way checks under Deposits and Savings rules, and
+    // only an Undo recreates a spent goal.
+    function undoHolds(id, c) {
+      return c.undoes is string && id == 'undo-' + c.undoes && c.kind in ['move', 'spend']
+        && undoMatches(c, get(changePath(c.undoes)));
+    }
+
+    function undoMatches(c, original) {
+      return original != null && original.data.area == c.area && original.data.kind == c.kind
+        && negated(original.data.deltas, c.deltas);
+    }
+
+    // `d` has the keys of `o`, each value negated. A record holds at most 5 deltas.
+    function negated(o, d) {
+      let k = o.keys();
+      return d.size() == k.size() && d.keys().hasAll(k)
+        && (k.size() < 1 || d[k[0]] == -o[k[0]])
+        && (k.size() < 2 || d[k[1]] == -o[k[1]])
+        && (k.size() < 3 || d[k[2]] == -o[k[2]])
+        && (k.size() < 4 || d[k[3]] == -o[k[3]])
+        && (k.size() < 5 || d[k[4]] == -o[k[4]]);
     }
 
     // A member changes an area while its switch is on. A replace skips the money checks, so it comes
@@ -66,7 +92,8 @@ service cloud.firestore {
         && (area == 'people' ? !exists(memberPath(request.auth.uid)) : m.data.switches[area] == true);
     }
 
-    // move: the deltas sum to 0. spend: one goal, created or deleted. edit: no deltas. replace: no checks.
+    // move: the deltas sum to 0. spend: one goal, deleted, or recreated by an Undo. edit: no deltas.
+    // replace: no checks.
     function deltasHold(id, kind, d) {
       return kind == 'replace'
         || (kind == 'edit' && d.size() == 0)
@@ -193,16 +220,17 @@ service cloud.firestore {
     function fundCreate(c) { return c != null && c.kind == 'replace'; }
 
     function fundUpdate(c, before, after) {
-      return c != null && (isOwner() || memberFundFields(c.area, before, after, after.diff(before).affectedKeys()));
+      return c != null
+        && (isOwner() || memberFundFields(c.area, 'undoes' in c, before, after, after.diff(before).affectedKeys()));
     }
 
     // The fund fields a member may change in each area, beside the changeId and changedBy stamp.
-    // A deposit or a savings rule clears the primary goal once it is funded.
-    function memberFundFields(area, before, after, changed) {
+    // A deposit or a savings rule clears the primary goal once it is funded; its Undo puts it back.
+    function memberFundFields(area, undo, before, after, changed) {
       return changed.hasOnly(['changeId', 'changedBy'])
         || (area == 'backups' && !changed.hasAny(['ownerName']))
         || (area in ['deposits', 'rules'] && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId'])
-            && after.primaryGoalId == null)
+            && (undo || after.primaryGoalId == null))
         || (area == 'goals' && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId', 'redirectedIds', 'autoSweep', 'profile'])
             && after.profile.diff(before.profile).affectedKeys().hasOnly(['discretionaryBudgetCents']));
     }
@@ -216,7 +244,8 @@ service cloud.firestore {
       allow delete: if goalWrite(goalId, resource == null ? null : resource.data, null);
     }
 
-    // No goal passes its target when its savings rise. A spend creates or deletes a goal whole.
+    // No goal passes its target when its savings rise. A spend deletes a goal whole; only an Undo
+    // recreates it.
     function goalWrite(goalId, before, after) {
       let id = batchId();
       let c = batchChange(id);
@@ -226,22 +255,22 @@ service cloud.firestore {
         && (after == null || goalShape(goalId, after))
         && centsMatch(c, id, 'goals/' + goalId, now - was, after)
         && (c.kind == 'replace' || now <= was || now <= after.targetCents)
-        && (c.kind != 'spend' || before == null || after == null || now == was)
-        && (isOwner() || memberGoalFields(c.area, before, after));
+        && (c.kind != 'spend' || after == null || (before == null ? 'undoes' in c : now == was))
+        && (isOwner() || memberGoalFields(c.area, 'undoes' in c, before, after));
     }
 
-    // Goals: every field, create and delete. Backups: anything. Deposits and savings rules: savedCents,
-    // and allocationCents only to 0 once the goal is funded. A deposit only adds.
-    function memberGoalFields(area, before, after) {
+    // Goals: every field, create and delete. Backups: anything. Deposits and savings rules: savedCents
+    // up only, and allocationCents only to 0 once the goal is funded. Their Undo reverses both.
+    function memberGoalFields(area, undo, before, after) {
       return area in ['goals', 'backups']
         || (area in ['deposits', 'rules'] && before != null && after != null
-            && fundingFields(area, before, after, after.diff(before).affectedKeys()));
+            && fundingFields(undo, before, after, after.diff(before).affectedKeys()));
     }
 
-    function fundingFields(area, before, after, changed) {
+    function fundingFields(undo, before, after, changed) {
       return changed.hasOnly(['savedCents', 'changeId', 'allocationCents'])
-        && (area != 'deposits' || after.savedCents >= before.savedCents)
-        && (!changed.hasAny(['allocationCents']) || (after.allocationCents == 0 && after.savedCents >= after.targetCents));
+        && (undo || (after.savedCents >= before.savedCents
+          && (!changed.hasAny(['allocationCents']) || (after.allocationCents == 0 && after.savedCents >= after.targetCents))));
     }
 
     match /funds/main/vaults/{vaultId} {
@@ -261,21 +290,22 @@ service cloud.firestore {
         && (after == null || vaultShape(vaultId, after))
         && centsMatch(c, id, 'vaults/' + vaultId, now - was, after)
         && (c.kind == 'replace' || now >= was || (!before.sealed && (after == null || !after.sealed)))
-        && (isOwner() || memberVaultFields(c.area, before, after));
+        && (isOwner() || memberVaultFields(c.area, 'undoes' in c, before, after));
     }
 
-    // Vaults: the seal. Goals and savings rules: freeCashCents. Deposits: freeCashCents, down only.
+    // Vaults: the seal. Goals and savings rules: freeCashCents; a round-up rule moves cash from the
+    // buffer into another vault. Deposits: freeCashCents, down only, and up in a deposit's Undo.
     // Backups: anything. vaultWrite already keeps cash in a sealed vault.
-    function memberVaultFields(area, before, after) {
+    function memberVaultFields(area, undo, before, after) {
       return area == 'backups'
-        || (before != null && after != null && vaultFields(area, before, after, after.diff(before).affectedKeys()));
+        || (before != null && after != null && vaultFields(area, undo, before, after, after.diff(before).affectedKeys()));
     }
 
-    function vaultFields(area, before, after, changed) {
+    function vaultFields(area, undo, before, after, changed) {
       return (area == 'vaults' && changed.hasOnly(['sealed']))
         || (area in ['goals', 'rules'] && changed.hasOnly(['freeCashCents', 'changeId']))
         || (area == 'deposits' && changed.hasOnly(['freeCashCents', 'changeId'])
-            && after.freeCashCents <= before.freeCashCents);
+            && (undo || after.freeCashCents <= before.freeCashCents));
     }
 
     // ---- The ledger and the savings rules ----
