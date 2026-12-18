@@ -24,6 +24,7 @@ The owner wants two things:
 | How are permissions set? | Five on and off switches the owner controls: deposits, goals, vaults, savings rules, backups. |
 | Must the app work with no internet? | No. Online only. |
 | Which service holds the data? | Firebase (Google): Authentication, Cloud Firestore, Hosting, on the free Spark plan. |
+| Real money figures now, or sharing first? | Sharing first. Income, fixed costs, vault balances and the spending list stay demo figures until the next project adds screens to enter them. |
 
 ## Goals
 
@@ -38,6 +39,7 @@ The owner wants two things:
 - Offline use. While offline, the app shows the last data it received and blocks every change.
 - More than two people. The data model allows more members later; the screens support one.
 - Per-goal sharing. The second person sees every goal.
+- Screens to enter income, fixed costs, vault balances and the spending list. They are the next project and will write straight to Firestore.
 - Native apps, bank connections, notifications.
 
 ## Anti-goals
@@ -127,11 +129,11 @@ The store listens to the fund with Firestore snapshot listeners and rebuilds `Ap
 
 Today Undo restores a whole saved `AppState`. With two people, that would erase the other person's changes made in between.
 
-Undo now reverts only the fields the undone action changed. If the other person has changed one of those fields since, Undo is refused with "Undo is not possible. {Name} changed this since." A deposit's undo runs as a transaction that returns its own cents to the vaults they came from, even if the other person deposited since.
+*(call)* Undo now reverts only the fields the undone action changed. If the other person has changed one of those fields since, Undo is refused with "Undo is not possible. {Name} changed this since." A deposit's undo runs as a transaction that returns its own cents to the vaults they came from, even if the other person deposited since.
 
 ### Offline
 
-When the browser goes offline or Firestore reports cached data, a bar shows "Offline. Changes are paused until you reconnect." Every action is blocked; figures stay readable. Firestore must not queue writes while offline.
+*(call)* When the browser goes offline or Firestore reports cached data, a bar shows "Offline. Changes are paused until you reconnect." Every action is blocked; figures stay readable. Firestore must not queue writes while offline.
 
 ### First sign-in with local data
 
@@ -154,8 +156,8 @@ A short list, newest first, shows each change with the person's name and time: "
 ## Constraints
 
 - **P10 reverses.** The app talks to its own Firebase project and nothing else. The README's privacy line changes to say data is stored in the owner's Firebase project.
-- **P9 changes.** The Firebase SDK (Authentication and Firestore) loads in its own chunk after the sign-in screen paints. The first-load budget (250 kB gzip) stays. Today's first load is 236.8 kB.
-- Security rules enforce every row of the switch table and the owner-only actions. Each rule has a test that runs against the Firebase emulator in CI.
+- **P9 changes.** *(call)* The Firebase SDK (Authentication and Firestore) loads in its own chunk after the sign-in screen paints. The first-load budget (250 kB gzip) stays. Today's first load is 236.8 kB.
+- Security rules enforce every row of the switch table and the owner-only actions. *(call)* Each rule has a test that runs against the Firebase emulator in CI.
 - `npm test`, the build, `check:budget`, `check:contrast`, `check:design` and `shoot.mjs` keep passing. `shoot.mjs` runs against the emulator, never the live project.
 - The idle rules (P6) hold: an open, unchanged page does no work but the 1 second tick and Firestore's own connection.
 - Cost: the free Spark plan. Two people stay far inside 50,000 reads and 20,000 writes a day.
