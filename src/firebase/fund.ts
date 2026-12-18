@@ -1,11 +1,11 @@
 // Reads the fund live, and creates it (architecture P4): every snapshot passes fromDocs, which runs
 // migrateState, so a document from the network is untrusted input.
-import { collection, doc } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer } from 'firebase/firestore';
 import { COLLECTIONS, fromDocs, toDocs, type Collection } from '../lib/fundDocs';
 import type { AppState } from '../lib/types';
 import type { WriteResult } from '../state/fundWriter';
 import type { SignedIn } from './auth';
-import { firebase, FUND_PATH, listenTogether, Stop } from './client';
+import { firebase, FUND_PATH, listenTogether, reasonOf, Stop } from './client';
 import { writeChange, type Write } from './writer';
 
 export interface FundSnapshot {
@@ -58,4 +58,28 @@ export function createFund(state: AppState, owner: SignedIn): Promise<WriteResul
     if ((await tx.get(doc(db, FUND_PATH))).exists()) throw new Stop('failed');
     return writes;
   });
+}
+
+/**
+ * Restore backup on the invalid screen (P4, P8): funds/main's fields and every item of `backup`
+ * written whole, and every stored item the backup lacks deleted, as one `replace`. A transaction
+ * cannot read a collection, so the stored ids are read from the server first.
+ */
+export async function restoreFund(backup: AppState, user: SignedIn): Promise<WriteResult> {
+  const { db } = firebase();
+  let stored: string[][];
+  try {
+    stored = await Promise.all(
+      COLLECTIONS.map(async (name) => (await getDocsFromServer(collection(db, FUND_PATH, name))).docs.map((d) => d.id)),
+    );
+  } catch (error) {
+    return { ok: false, reason: reasonOf(error) };
+  }
+  const docs = toDocs(backup);
+  const writes: Write[] = [{ path: 'fund', op: 'update', data: docs.fund }];
+  COLLECTIONS.forEach((name, i) => {
+    for (const [id, data] of Object.entries(docs[name])) writes.push({ path: `${name}/${id}`, op: 'set', data });
+    for (const id of stored[i] ?? []) if (!Object.hasOwn(docs[name], id)) writes.push({ path: `${name}/${id}`, op: 'delete' });
+  });
+  return writeChange(user.uid, { area: 'backups', kind: 'replace', text: 'restored a backup.' }, {}, writes);
 }

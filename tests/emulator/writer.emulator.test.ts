@@ -3,7 +3,7 @@
 // inlines Firebase, so vi.resetModules() before the imports gives each client a fresh copy.
 // Run with `npm run test:emulator`.
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, Timestamp, updateDoc, type Firestore } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc, type Firestore } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SignedIn } from '../../src/firebase/auth';
 import type { FundSnapshot } from '../../src/firebase/fund';
@@ -158,6 +158,32 @@ const changeIdOf = (result: { ok: boolean; changeId?: string }): string => {
   return result.changeId;
 };
 
+describe('emulatorSignIn', () => {
+  test('signing in again as an account that exists sends no request the emulator refuses', async () => {
+    vi.resetModules();
+    const auth = await import('../../src/firebase/auth');
+    const { firebase } = await import('../../src/firebase/client');
+    const firestore = await import('firebase/firestore');
+    const real = globalThis.fetch;
+    const refused: string[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const res = await real(input, init);
+      if (!res.ok) refused.push(`${res.status} ${String(input)}`);
+      return res;
+    });
+    try {
+      // beforeAll signed the owner in once, so the account exists.
+      await auth.emulatorSignIn('owner');
+      expect(firebase().auth.currentUser?.uid).toBe(OWNER.uid);
+      expect(refused).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      await auth.signOutUser();
+      await firestore.terminate(firebase().db);
+    }
+  });
+});
+
 describe('commit', () => {
   test('commit of a Rs 5,000 deposit writes Leica, fixed-deposit, the fund stamp and one change record', async () => {
     const result = await owner.writer.commit(seed, deposit(seed, 'leica', 500000), DEPOSIT);
@@ -278,6 +304,33 @@ describe('subscribeFund', () => {
     expect(await owner.fund.createFund(other, owner.user)).toEqual({ ok: false, reason: 'failed' });
     expect(await stored(`${FUND}/goals/leica`)).toMatchObject({ savedCents: 198500000 });
     expect(await stored(FUND)).toMatchObject({ changeId: SEED_CHANGE_ID });
+  });
+});
+
+describe('restoreFund', () => {
+  test('restoreFund over a fund with a corrupt extra goal doc deletes that doc, and the member reads the backup back valid', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, `${FUND}/goals/extra`), { id: 'extra', savedCents: 'x' });
+    });
+    const fund = collect<FundSnapshot>(member.fund.subscribeFund);
+    let id = '';
+    try {
+      expect(await fund.until(fromServer)).toMatchObject({ state: null, exists: true, changeId: SEED_CHANGE_ID });
+      id = changeIdOf(await owner.fund.restoreFund(seed, owner.user));
+      expect(await fund.until((s) => fromServer(s) && s.changeId === id)).toEqual({
+        state: seed,
+        exists: true,
+        fromCache: false,
+        changedBy: OWNER.uid,
+        changeId: id,
+      });
+      expect(fund.errors).toEqual([]);
+    } finally {
+      fund.stop();
+    }
+    expect(await stored(`${FUND}/goals/extra`)).toBeUndefined();
+    expect(await stored(FUND)).toMatchObject({ ownerUid: OWNER.uid, changedBy: OWNER.uid, changeId: id });
+    expect((await storedChanges())[id]).toMatchObject({ area: 'backups', kind: 'replace', text: 'restored a backup.', deltas: {} });
   });
 });
 

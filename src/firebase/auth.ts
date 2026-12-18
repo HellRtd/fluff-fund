@@ -43,7 +43,8 @@ const base64url = (value: object): string =>
  * Emulator builds only. Signs in as `as` from `?as=owner|member|outsider|none`; an empty value means
  * owner, and none signs out. The Auth emulator takes a token's email and email_verified from the
  * account record and drops them from custom claims, so the account is written first, through the
- * emulator's admin API, and the unsigned custom token carries the uid.
+ * emulator's admin API, and the unsigned custom token carries the uid. The account is looked up
+ * first and created only when missing, so a second sign-in sends no request the emulator refuses.
  */
 export async function emulatorSignIn(as: string): Promise<void> {
   if (!USE_EMULATORS) throw new Error('emulatorSignIn runs only in emulator builds.');
@@ -53,13 +54,21 @@ export async function emulatorSignIn(as: string): Promise<void> {
   if (!who) throw new Error(`No emulator identity named "${as}".`);
 
   const base = `http://${EMULATORS.host}:${EMULATORS.authPort}/identitytoolkit.googleapis.com/v1/projects/${EMULATORS.projectId}`;
-  const res = await fetch(`${base}/accounts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
-    body: JSON.stringify({ localId: who.uid, email: who.email, emailVerified: true, displayName: who.name }),
-  });
-  if (!res.ok && !(await res.text()).includes('DUPLICATE_LOCAL_ID')) {
-    throw new Error(`The Auth emulator refused the ${as} account (HTTP ${res.status}).`);
+  const admin = (path: string, body: object) =>
+    fetch(`${base}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+      body: JSON.stringify(body),
+    });
+  const found = await admin('accounts:lookup', { localId: [who.uid] });
+  if (!found.ok) throw new Error(`The Auth emulator refused the ${as} lookup (HTTP ${found.status}).`);
+  const { users } = (await found.json()) as { users?: unknown[] };
+  if (!users?.length) {
+    const res = await admin('accounts', { localId: who.uid, email: who.email, emailVerified: true, displayName: who.name });
+    // Another page may create the account between the lookup and this request.
+    if (!res.ok && !(await res.text()).includes('DUPLICATE_LOCAL_ID')) {
+      throw new Error(`The Auth emulator refused the ${as} account (HTTP ${res.status}).`);
+    }
   }
   const token = `${base64url({ alg: 'none', typ: 'JWT' })}.${base64url({ aud: CUSTOM_TOKEN_AUDIENCE, uid: who.uid })}.`;
   await signInWithCustomToken(auth, token);

@@ -35,6 +35,7 @@ const fb = vi.hoisted(() => {
     accessOf: vi.fn(),
     joinWithInvite: vi.fn(),
     createFund: vi.fn(),
+    restoreFund: vi.fn(),
     emulatorSignIn: vi.fn(),
     signInWithGoogle: vi.fn(),
     signOutUser: vi.fn(),
@@ -77,7 +78,7 @@ vi.mock('../firebase/auth', () => ({
   signInWithGoogle: fb.signInWithGoogle,
   signOutUser: fb.signOutUser,
 }));
-vi.mock('../firebase/fund', () => ({ subscribeFund: listen(fb.fund), createFund: fb.createFund }));
+vi.mock('../firebase/fund', () => ({ subscribeFund: listen(fb.fund), createFund: fb.createFund, restoreFund: fb.restoreFund }));
 vi.mock('../firebase/people', () => ({
   subscribePeople: listen(fb.people),
   subscribeActivity: listen(fb.activity),
@@ -143,8 +144,9 @@ beforeEach(async () => {
   vi.resetModules();
   Object.assign(fb, { configured: true, emulators: false, calls: [], onUser: null, unwatched: false });
   fb.fund.current = fb.people.current = fb.activity.current = null;
-  for (const mock of [fb.accessOf, fb.joinWithInvite, fb.createFund, fb.emulatorSignIn, fb.writer.commit]) mock.mockReset();
+  for (const mock of [fb.accessOf, fb.joinWithInvite, fb.createFund, fb.restoreFund, fb.emulatorSignIn, fb.writer.commit]) mock.mockReset();
   fb.createFund.mockResolvedValue({ ok: true, changeId: 'created' });
+  fb.restoreFund.mockResolvedValue({ ok: true, changeId: 'replaced' });
   fb.writer.commit.mockResolvedValue({ ok: true, changeId: 'replaced' });
   localStorage.clear();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
@@ -360,15 +362,13 @@ describe('the session', () => {
     expect(status()).toBe('ready');
   });
 
-  test('Restore backup on invalid data writes every document of the backup, then opens the fund', async () => {
+  test('Restore backup on invalid data puts the backup over the stored fund through restoreFund, then opens the fund', async () => {
     localStorage.setItem(LINKED_KEY, '1');
     await signIn(owner, { role: 'owner', switches: ALL });
     act(() => fb.fund.current!.on(snapshot({ state: null, exists: true, changeId: 'broken' })));
     await act(() => session.repairWithBackup(local));
-    const [before, after, meta] = fb.writer.commit.mock.calls[0]!;
-    expect(before).toEqual({ goals: [], vaults: [], ledger: [], rules: [] });
-    expect(after).toBe(local);
-    expect(meta).toEqual({ area: 'backups', kind: 'replace', text: 'restored a backup.', subject: 'restoreBackup' });
+    expect(fb.restoreFund.mock.calls).toEqual([[local, owner]]);
+    expect(fb.writer.commit).not.toHaveBeenCalled();
     expect(status()).toBe('starting');
     act(() => fb.fund.current!.on(snapshot({ state: local, changeId: 'replaced' })));
     expect(status()).toBe('ready');
@@ -389,7 +389,16 @@ describe('the session', () => {
     await act(() => session.repairWithBackup(local));
     act(() => fb.fund.current!.on(snapshot()));
     await act(() => session.repairWithBackup(local));
+    expect(fb.restoreFund).not.toHaveBeenCalled();
     expect(fb.writer.commit).not.toHaveBeenCalled();
+  });
+
+  test('a repair that does not land shows failed', async () => {
+    fb.restoreFund.mockResolvedValue({ ok: false, reason: 'offline' });
+    await signIn(owner, { role: 'owner', switches: ALL });
+    act(() => fb.fund.current!.on(snapshot({ state: null, exists: true, changeId: 'broken' })));
+    await act(() => session.repairWithBackup(local));
+    expect(status()).toBe('failed');
   });
 
   test("the member's switches and everyone's names follow the people listener", async () => {

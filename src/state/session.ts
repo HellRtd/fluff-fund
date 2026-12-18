@@ -29,13 +29,6 @@ export interface Choice {
 /** The activity phrase of the owner's choice to keep this browser's copy over the shared fund. */
 const KEPT_BROWSER_COPY = "replaced the fund with a browser's copy.";
 
-/**
- * A fund with no documents and no fund fields. A replace from it writes every document of a backup
- * whole and sets every fund field, so it rewrites every corrupt field the backup covers. Documents
- * the backup lacks stay on the server.
- */
-const NO_DOCS = { goals: [], vaults: [], ledger: [], rules: [] } as unknown as AppState;
-
 /** A value that hooks read through useSyncExternalStore. */
 function shared<T>(initial: T) {
   let value = initial;
@@ -170,12 +163,11 @@ function openAccount(fb: Firebase, user: SignedIn, onCache: (fromCache: boolean)
     show('ready');
   }
 
-  /** Writes `after` over the fund as one replace. False, with the failed screen, when it does not land. */
-  const replace = async (before: AppState, after: AppState, text: string, subject: string): Promise<boolean> => {
+  /** Sends one replace. False, with the failed screen, when it does not land. */
+  const replace = async (write: () => Promise<WriteResult>): Promise<boolean> => {
     busy = true;
     show('starting');
-    const meta = { area: 'backups', kind: 'replace', text, subject } as const;
-    const result: WriteResult = await writer.commit(before, after, meta).catch(() => ({ ok: false, reason: 'failed' }));
+    const result: WriteResult = await write().catch(() => ({ ok: false, reason: 'failed' }));
     busy = false;
     if (ended) return false;
     if (!result.ok) {
@@ -191,17 +183,22 @@ function openAccount(fb: Firebase, user: SignedIn, onCache: (fromCache: boolean)
   async function choose(which: 'server' | 'local'): Promise<void> {
     if (ended || busy || !latest?.state || appStore.getState().session.status !== 'choose') return;
     const local = readLocalState(storage);
-    if (which === 'local' && local && !(await replace(latest.state, local, KEPT_BROWSER_COPY, 'firstSignIn'))) return;
+    const server = latest.state;
+    const meta = { area: 'backups', kind: 'replace', text: KEPT_BROWSER_COPY, subject: 'firstSignIn' } as const;
+    if (which === 'local' && local && !(await replace(() => writer.commit(server, local, meta)))) return;
     markLinked(storage);
     settled = true;
     decide();
   }
 
-  /** Restore backup on the invalid screen: every document of the backup goes up whole (P4, P8). */
+  /**
+   * Restore backup on the invalid screen (P4, P8): every document of the backup goes up whole, and
+   * restoreFund deletes the stored items the backup lacks, so no corrupt item stays behind.
+   */
   async function repair(backup: AppState): Promise<void> {
     const { session, can } = appStore.getState();
     if (ended || busy || session.status !== 'invalid' || !can('backups')) return;
-    if (await replace(NO_DOCS, backup, 'restored a backup.', 'restoreBackup')) decide();
+    if (await replace(() => fb.restoreFund(backup, user))) decide();
   }
 
   const answers = { choose, repair };
