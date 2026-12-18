@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createSeedState } from './seed';
-import { loadState, migrateState, saveState } from './storage';
+import { isLinked, LINKED_KEY, loadState, markLinked, migrateState, readLocalState, saveState, STORAGE_KEY } from './storage';
 
 const now = new Date('2026-12-10T09:00:00Z');
 const s = createSeedState(now);
@@ -69,5 +69,58 @@ describe('storage', () => {
   test('a stored budget above its limit loads clamped to it', () => {
     const m = migrateState(JSON.parse(JSON.stringify({ ...s, profile: { ...s.profile, discretionaryBudgetCents: 50000000 } })))!;
     expect(m.profile.discretionaryBudgetCents).toBe(12582100);
+  });
+});
+
+describe('the browser copy and the linked flag', () => {
+  const memory = (entries: Record<string, string> = {}) => {
+    const mem = new Map(Object.entries(entries));
+    return { mem, getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  };
+
+  test('readLocalState returns the saved state, migrated, or null', () => {
+    const saved = { ...createSeedState(now), primaryGoalId: 'tokyo' };
+    expect(readLocalState(memory({ [STORAGE_KEY]: JSON.stringify(saved) }))).toEqual(saved);
+    const { discretionaryBudgetCents: _budget, ...profile } = s.profile;
+    expect(readLocalState(memory({ [STORAGE_KEY]: JSON.stringify({ ...s, version: 1, profile }) }))?.version).toBe(2);
+  });
+
+  test('readLocalState is null when the copy is absent, corrupt, invalid or unreadable', () => {
+    expect(readLocalState(memory())).toBeNull();
+    expect(readLocalState(memory({ [STORAGE_KEY]: '{not json' }))).toBeNull();
+    expect(readLocalState(memory({ [STORAGE_KEY]: JSON.stringify({ version: 0 }) }))).toBeNull();
+    expect(readLocalState(null)).toBeNull();
+    expect(
+      readLocalState({
+        getItem: () => {
+          throw new Error('denied');
+        },
+      }),
+    ).toBeNull();
+  });
+
+  test('markLinked sets linked@1 to 1 and leaves the copy alone', () => {
+    const copy = JSON.stringify(s);
+    const store = memory({ [STORAGE_KEY]: copy });
+    expect(isLinked(store)).toBe(false);
+    markLinked(store);
+    expect(store.mem.get(LINKED_KEY)).toBe('1');
+    expect(LINKED_KEY).toBe('fluff-fund/linked@1');
+    expect(isLinked(store)).toBe(true);
+    expect(store.mem.get(STORAGE_KEY)).toBe(copy);
+  });
+
+  test('a blocked store reads as not linked and never throws', () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(isLinked(blocked)).toBe(false);
+    expect(() => markLinked(blocked)).not.toThrow();
+    expect(isLinked(null)).toBe(false);
   });
 });

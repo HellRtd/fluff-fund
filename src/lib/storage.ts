@@ -3,6 +3,8 @@ import { createSeedState, seedRules } from './seed';
 import type { AppState } from './types';
 
 export const STORAGE_KEY = 'fluff-fund/state@1';
+/** Set to '1' once the owner's first sign-in in this browser has decided between its copy and the fund. */
+export const LINKED_KEY = 'fluff-fund/linked@1';
 
 type Rec = Record<string, unknown>;
 
@@ -98,18 +100,38 @@ export function migrateState(raw: unknown): AppState | null {
   return isV2(upgraded) ? withBudgetInLimit(upgraded) : null;
 }
 
-/** Saved state when valid (v1 is migrated), else a fresh seed. Never throws. */
-export function loadState(storage: Pick<Storage, 'getItem'> | null, now: Date): AppState {
+/** This browser's saved copy when valid (v1 is migrated), else null. Never throws. */
+export function readLocalState(storage: Pick<Storage, 'getItem'> | null): AppState | null {
   try {
     const raw = storage?.getItem(STORAGE_KEY);
-    if (raw) {
-      const state = migrateState(JSON.parse(raw));
-      if (state) return state;
-    }
+    return raw ? migrateState(JSON.parse(raw)) : null;
   } catch {
-    // Corrupt or unreadable: fall through to the seed.
+    // Corrupt or unreadable: no copy.
+    return null;
   }
-  return createSeedState(now);
+}
+
+/** Saved state when valid (v1 is migrated), else a fresh seed. Never throws. */
+export function loadState(storage: Pick<Storage, 'getItem'> | null, now: Date): AppState {
+  return readLocalState(storage) ?? createSeedState(now);
+}
+
+/** True once this browser's copy and the shared fund were linked. Blocked storage reads as false. */
+export function isLinked(storage: Pick<Storage, 'getItem'> | null): boolean {
+  try {
+    return storage?.getItem(LINKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Records the link. A full or blocked store is ignored: the owner is asked again next time. */
+export function markLinked(storage: Pick<Storage, 'setItem'> | null): void {
+  try {
+    storage?.setItem(LINKED_KEY, '1');
+  } catch {
+    // Quota or privacy mode.
+  }
 }
 
 /** Writes state; a full or blocked store is ignored. */

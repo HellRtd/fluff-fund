@@ -44,7 +44,7 @@ export function Footer() {
             {LINE}
           </span>
         </p>
-        <p className="m-0 mt-3.5 text-[13px] text-muted">Data stays in this browser.</p>
+        <p className="m-0 mt-3.5 text-[13px] text-muted">Saved in the owner's Firebase project.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <BackupControls />
