@@ -1,4 +1,7 @@
-// Usage: node scripts/shoot.mjs <outDir> [url=http://localhost:4173]
+// Usage: node scripts/shoot.mjs <outDir> [url=http://localhost:4174]
+// Runs against the emulator build (npm run build:emulator) with the Auth and Firestore emulators up:
+// `npm run check:browser` starts the preview and the emulators, then runs this file. Every fresh page
+// first wipes the Firestore emulator, and the owner's page uploads the seed.
 // Screenshots both themes, runs axe (WCAG 2.2 AA tags), checks reflow at 320 and 390 px,
 // checks that the first Tab focuses the skip link, checks the goal grid layout (1440 and 390 px),
 // runs a quick-fund and Undo round trip against the header's Safe to spend, drives the allocator drawer
@@ -31,9 +34,9 @@ function loadPlaywright() {
   }
 }
 
-const [outDir, url = 'http://localhost:4173'] = process.argv.slice(2);
+const [outDir, url = 'http://localhost:4174'] = process.argv.slice(2);
 if (!outDir) {
-  console.error('Usage: node scripts/shoot.mjs <outDir> [url=http://localhost:4173]');
+  console.error('Usage: node scripts/shoot.mjs <outDir> [url=http://localhost:4174]');
   process.exit(2);
 }
 mkdirSync(outDir, { recursive: true });
@@ -51,9 +54,29 @@ const fail = (msg) => {
 
 const INTRO_KEY = 'fluff-fund/intro-seen';
 
-/** A fresh context with the theme stored. `intro: true` leaves the intro's session flag unset. */
+/** The emulator hosts (firebase.emulator.json). After load, the app may reach these and nothing else (P10). */
+const EMULATOR_HOSTS = ['127.0.0.1:8080', '127.0.0.1:9099'];
+const WIPE_URL = 'http://127.0.0.1:8080/emulator/v1/projects/demo-fluff-fund/databases/(default)/documents';
+
+/** Deletes every Firestore document. The owner's next page load finds no fund and uploads the seed. */
+async function wipeFund() {
+  const res = await fetch(WIPE_URL, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`The Firestore emulator refused the wipe (HTTP ${res.status}). Run through npm run check:browser.`);
+}
+
+/** Wipes the fund and reloads: the page signs in again and uploads the seed. The Firestore form of clearing localStorage. */
+async function resetFund(page) {
+  await wipeFund();
+  await page.reload({ waitUntil: 'load' });
+}
+
+/**
+ * A fresh fund and a fresh context with the theme stored. `intro: true` leaves the intro's session flag
+ * unset. With no `?as=` in the URL the page signs in as the owner (emulatorSignIn).
+ */
 async function freshPage(browser, theme, viewport, options = {}) {
   const { intro = false, ...contextOptions } = options;
+  await wipeFund();
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...contextOptions });
   await context.addInitScript(
     ([t, key, skipIntro]) => {
@@ -182,7 +205,7 @@ async function quickFundRoundTrip(page, theme) {
 }
 
 async function cashflowPass(browser, theme) {
-  // Fresh context: empty localStorage, so the seed is what this group sees.
+  // Fresh page: a wiped fund, so the seed is what this group sees.
   const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
   const targets = page.locator('#targets');
   const etaBefore = norm(await targets.textContent());
@@ -210,14 +233,13 @@ async function cashflowPass(browser, theme) {
   console.log(`  after reload: Fitness club still redirected ${kept === 1}`);
   if (kept !== 1) fail('redirect did not persist across reload');
 
-  await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'load' });
+  await resetFund(page);
   await page.waitForTimeout(SETTLE_MS);
   const reset = await safeToSpend(page);
   const back = await fitness().count();
-  console.log(`  after clearing localStorage: ${reset}, Fitness club redirectable ${back === 1}`);
-  if (reset !== 'Rs 480,000') fail(`safe to spend after clear: "${reset}"`);
-  if (back !== 1) fail('seed ledger not restored after clearing localStorage');
+  console.log(`  after wiping the fund: ${reset}, Fitness club redirectable ${back === 1}`);
+  if (reset !== 'Rs 480,000') fail(`safe to spend after the wipe: "${reset}"`);
+  if (back !== 1) fail('seed ledger not restored after wiping the fund');
 
   // Filters and the no-primary state.
   await page.getByRole('button', { name: /^Impulse/ }).click();
@@ -252,7 +274,7 @@ async function slide(page, card, share, { hold = 0, shot } = {}) {
 const tickerText = async (card) => norm(await card.locator('span[aria-hidden="true"].font-mono').textContent());
 
 async function vaultPass(browser, theme) {
-  // Fresh context: empty localStorage, so every group below starts from the seed.
+  // Fresh page: a wiped fund, so every group below starts from the seed.
   const { context, page } = await openPage(browser, theme, { width: 1440, height: 900 });
   await page.locator('#vaults').scrollIntoViewIfNeeded();
   const cards = await page.locator('#vaults [data-rise]').count();
@@ -341,8 +363,7 @@ async function vaultPass(browser, theme) {
 
   // Keyboard on a fresh seed (R4): Enter opens the confirm, Break seal takes focus, Enter breaks.
   const kb = await openPage(browser, theme, { width: 1440, height: 900 });
-  await kb.page.evaluate(() => localStorage.clear());
-  await kb.page.reload({ waitUntil: 'load' });
+  await resetFund(kb.page);
   await kb.page.waitForTimeout(SETTLE_MS);
   const kbStart = await safeToSpend(kb.page);
   if (kbStart !== 'Rs 480,000') fail(`fresh seed safe to spend: "${kbStart}"`);
@@ -2203,7 +2224,10 @@ async function rulesPass(browser, theme) {
   }
 }
 
-/** P10: after load, using the app sends nothing over the network. Records every request but data: and blob: URLs. */
+/**
+ * P10: after load, using the app reaches the emulators and no other host. Records every request but
+ * data: and blob: URLs. A quick-fund writes to Firestore, so emulator requests are expected.
+ */
 async function networkSilencePass(browser, theme) {
   const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 });
   const urls = [];
@@ -2218,24 +2242,55 @@ async function networkSilencePass(browser, theme) {
   await page.waitForTimeout(600);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(1500);
-  console.log(`  network ${theme}: ${urls.length} request(s) after load`);
-  if (urls.length) fail(`${theme}: ${urls.length} request(s) after load: ${urls.join(', ')}`);
+  const byHost = new Map();
+  for (const u of urls) byHost.set(new URL(u).host, (byHost.get(new URL(u).host) ?? 0) + 1);
+  const hosts = [...byHost].map(([host, n]) => `${host} x${n}`).join(', ') || 'none';
+  console.log(`  network ${theme}: ${urls.length} request(s) after load (${hosts})`);
+  const elsewhere = urls.filter((u) => !EMULATOR_HOSTS.includes(new URL(u).host));
+  if (elsewhere.length) fail(`${theme}: ${elsewhere.length} request(s) after load to a host other than the emulators: ${elsewhere.join(', ')}`);
   await context.close();
 }
 
 // 500 ms still plus GSAP's 120 frame sleep check (2 s) is 2.5 s at 60 Hz.
 const IDLE_SETTLE_MS = 3000;
 
-/** Init script: counts setInterval fires in __intervalFires and requestAnimationFrame callbacks in __frames. */
+/**
+ * Init script: counts setInterval fires in __intervalFires and requestAnimationFrame callbacks in
+ * __frames. __intervalSources and __frameSources name the built file that set up each one, read from
+ * the call stack, with its hash dropped (firebase-auth, index, gsap).
+ */
 function countCallbacks() {
   const fires = [];
+  const sources = [];
+  const frameSources = {};
+  const sourceOf = () => {
+    const file = (new Error().stack ?? '').match(/\/assets\/([\w.-]+)\.js/);
+    return file ? file[1].replace(/-[\w-]{8}$/, '') : 'unknown';
+  };
   const setInterval = window.setInterval.bind(window);
   window.__intervalFires = fires;
-  window.setInterval = (fn, ms, ...args) =>
-    setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), fn(...a)) : fn, ms, ...args);
+  window.__intervalSources = sources;
+  window.setInterval = (fn, ms, ...args) => {
+    const source = sourceOf();
+    return setInterval(typeof fn === 'function' ? (...a) => (fires.push(ms), sources.push(source), fn(...a)) : fn, ms, ...args);
+  };
   const raf = window.requestAnimationFrame.bind(window);
   window.__frames = 0;
-  window.requestAnimationFrame = (cb) => raf((t) => (window.__frames++, cb(t)));
+  window.__frameSources = frameSources;
+  window.requestAnimationFrame = (cb) => {
+    const source = sourceOf();
+    return raf((t) => (window.__frames++, (frameSources[source] = (frameSources[source] ?? 0) + 1), cb(t)));
+  };
+}
+
+/** "index 1000 ms x3, firebase-auth 800 ms x4" from parallel lists of sources and delays, or "none". */
+function bySource(sources, delays) {
+  const counts = new Map();
+  sources.forEach((source, i) => {
+    const key = delays ? `${source} ${delays[i]} ms` : source;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  });
+  return [...counts].map(([key, n]) => `${key} x${n}`).join(', ') || 'none';
 }
 
 /**
@@ -2250,9 +2305,19 @@ async function idlePass(browser, theme) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
   const count = async () => {
-    await page.evaluate(() => ((window.__intervalFires.length = 0), (window.__frames = 0)));
+    await page.evaluate(() => {
+      window.__intervalFires.length = 0;
+      window.__intervalSources.length = 0;
+      window.__frames = 0;
+      for (const key of Object.keys(window.__frameSources)) delete window.__frameSources[key];
+    });
     await page.waitForTimeout(3000);
-    return page.evaluate(() => ({ fires: [...window.__intervalFires], frames: window.__frames }));
+    return page.evaluate(() => ({
+      fires: [...window.__intervalFires],
+      sources: [...window.__intervalSources],
+      frames: window.__frames,
+      frameSources: Object.entries(window.__frameSources).flatMap(([source, n]) => Array(n).fill(source)),
+    }));
   };
   const running = await count();
   await page.getByRole('button', { name: 'Pause live figures' }).click();
@@ -2262,8 +2327,12 @@ async function idlePass(browser, theme) {
     `  idle ${theme}: ${running.fires.length} interval fire(s) and ${running.frames} frame(s) in 3 s running, ` +
       `${paused.fires.length} and ${paused.frames} paused (${paused.fires.join(', ')})`,
   );
+  console.log(`  idle ${theme}: running fires by source: ${bySource(running.sources, running.fires)}; frames: ${bySource(running.frameSources)}`);
+  console.log(`  idle ${theme}: paused fires by source: ${bySource(paused.sources, paused.fires)}; frames: ${bySource(paused.frameSources)}`);
   if (running.fires.length < 2 || running.fires.length > 4 || running.fires.some((ms) => ms !== 1000))
     fail(`idle ${theme}: running, expected 2 to 4 fires of the 1 s tick, got ${running.fires.join(', ')}`);
+  // Measured against the emulators on 18 Dec 2026: Firestore and Auth add 0 interval fires and 0 frame
+  // callbacks to the paused window, so the allowance for Firebase's own timers is 0 and every fire fails.
   if (paused.fires.length) fail(`idle ${theme}: ${paused.fires.length} interval fire(s) in 3 s with live figures paused`);
   if (paused.frames) fail(`idle ${theme}: ${paused.frames} frame callback(s) in 3 s with live figures paused`);
 

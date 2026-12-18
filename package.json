@@ -11,7 +11,8 @@
     "test:emulator": "firebase emulators:exec --project demo-fluff-fund --only auth,firestore \"vitest run --config vitest.emulator.config.ts\"",
     "check:design": "node scripts/check-design.mjs",
     "check:contrast": "node scripts/contrast.mjs",
-    "check:browser": "node scripts/shoot.mjs",
+    "build:emulator": "VITE_FIREBASE_EMULATORS=1 vite build --outDir dist-emulator",
+    "check:browser": "node scripts/emulator-rules.mjs && node scripts/with-preview.mjs firebase emulators:exec --config firebase.emulator.json --project demo-fluff-fund --only auth,firestore \"node scripts/shoot.mjs shots http://localhost:4174\"",
     "check:budget": "node scripts/bundle-budget.mjs",
     "check:deploy": "node scripts/emulator-rules.mjs --check",
     "postinstall": "patch-package"

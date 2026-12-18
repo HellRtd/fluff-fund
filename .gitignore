@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-emulator/
 .env*
 .DS_Store
 coverage/
