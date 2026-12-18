@@ -1,0 +1,345 @@
+rules_version = '2';
+
+// Fluff Fund keeps one fund at funds/main for two people: the owner, named by ownerUid(), and one
+// member who joins from an invite. Five switches on the member doc open the member's areas; the owner
+// writes every area. Spec: docs/superpowers/specs/2026-12-18-shared-fund-design.md.
+//
+// Every write batch sets funds/main.changeId to a new id and creates changes/{changeId}. Each document
+// write in the batch reads that change record: its area names the fields that may change, its kind and
+// deltas say how money may move, for the owner as for the member. The largest batch the app sends, a
+// deposit drawn from four vaults, reads 7 documents in one write and 8 distinct ones in all. Firestore
+// allows 10 and 20; repeated reads of one document count once.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // The owner's Firebase user id. scripts/emulator-rules.mjs puts 'test-owner' here for the emulator.
+    function ownerUid() { return 'OWNER_UID_NOT_SET'; }
+
+    function fundPath() { return /databases/$(database)/documents/funds/main; }
+    function memberPath(uid) { return /databases/$(database)/documents/funds/main/members/$(uid); }
+    function invitePath(email) { return /databases/$(database)/documents/funds/main/invites/$(email); }
+    function changePath(id) { return /databases/$(database)/documents/funds/main/changes/$(id); }
+    // `key` is a deltas key: goals/{id} or vaults/{id}.
+    function itemPath(key) { return path('/databases/' + database + '/documents/funds/main/' + key); }
+
+    function signedIn() { return request.auth != null; }
+    function isOwner() { return signedIn() && request.auth.uid == ownerUid(); }
+    function canRead() { return isOwner() || (signedIn() && exists(memberPath(request.auth.uid))); }
+    // The account's email in the lower case invites are keyed by, or null while it is unverified.
+    function verifiedEmail() {
+      return signedIn() && request.auth.token.email_verified == true ? request.auth.token.email.lower() : null;
+    }
+
+    // ---- The batch's change record ----
+
+    // The id of the change record this batch creates: funds/main's changeId once the batch applies.
+    function batchId() { return getAfter(fundPath()).data.changeId; }
+
+    // The change record this request creates, or null. Its `at` is the server time of this request,
+    // so an older record cannot stand in for it, and its create rule checked `by`.
+    function batchChange(id) {
+      let c = getAfter(changePath(id));
+      return c != null && c.data.at == request.time ? c.data : null;
+    }
+
+    function changeCreate(id, c) {
+      return signedIn()
+        && c.keys().hasAll(['by', 'at', 'area', 'kind', 'text', 'deltas'])
+        && c.keys().hasOnly(['by', 'at', 'area', 'kind', 'text', 'deltas'])
+        && c.by == request.auth.uid
+        && c.at == request.time
+        && c.area in ['deposits', 'goals', 'vaults', 'rules', 'backups', 'people']
+        && c.kind in ['move', 'spend', 'replace', 'edit']
+        && c.text is string && c.text.size() >= 1 && c.text.size() <= 200
+        && c.deltas is map && c.deltas.size() <= 5
+        && getAfter(fundPath()).data.changeId == id
+        && (isOwner() || memberMay(c.area, c.kind))
+        && deltasHold(id, c.kind, c.deltas);
+    }
+
+    // A member changes an area while its switch is on. A replace skips the money checks, so it comes
+    // only under Backups. The member's one people change is joining.
+    function memberMay(area, kind) {
+      let m = getAfter(memberPath(request.auth.uid));
+      return m != null
+        && (area == 'backups') == (kind == 'replace')
+        && (area == 'people' ? !exists(memberPath(request.auth.uid)) : m.data.switches[area] == true);
+    }
+
+    // move: the deltas sum to 0. spend: one goal, created or deleted. edit: no deltas. replace: no checks.
+    function deltasHold(id, kind, d) {
+      return kind == 'replace'
+        || (kind == 'edit' && d.size() == 0)
+        || (kind == 'move' && sumOf(d.values()) == 0 && entriesHold(id, d))
+        || (kind == 'spend' && d.size() == 1 && d.keys()[0].matches('goals/[^/]+') && entriesHold(id, d));
+    }
+
+    function sumOf(v) {
+      return (v.size() > 0 ? v[0] : 0) + (v.size() > 1 ? v[1] : 0) + (v.size() > 2 ? v[2] : 0)
+        + (v.size() > 3 ? v[3] : 0) + (v.size() > 4 ? v[4] : 0);
+    }
+
+    function entriesHold(id, d) {
+      let k = d.keys();
+      return (k.size() < 1 || entryHolds(id, k[0], d[k[0]]))
+        && (k.size() < 2 || entryHolds(id, k[1], d[k[1]]))
+        && (k.size() < 3 || entryHolds(id, k[2], d[k[2]]))
+        && (k.size() < 4 || entryHolds(id, k[3], d[k[3]]))
+        && (k.size() < 5 || entryHolds(id, k[4], d[k[4]]));
+    }
+
+    // Each listed goal or vault is written in this batch, where its own rule checks that its cents
+    // moved by `delta`. A written doc carries the batch id; a deleted one existed before the batch.
+    function entryHolds(id, key, delta) {
+      return key.matches('(goals|vaults)/[^/]+') && delta is int && delta != 0 && entryWritten(id, itemPath(key));
+    }
+
+    function entryWritten(id, p) {
+      let after = getAfter(p);
+      return after != null ? after.data.get('changeId', null) == id : exists(p);
+    }
+
+    // A goal's or vault's change in cents equals its deltas entry (0 when unlisted). A doc whose cents
+    // change carries the batch id. A replace records no deltas.
+    function centsMatch(c, id, key, delta, after) {
+      return c.kind == 'replace'
+        || (delta == c.deltas.get(key, 0) && (delta == 0 || after == null || after.get('changeId', null) == id));
+    }
+
+    // ---- Shapes: the Data contract's fields, with integer cents never below 0 ----
+
+    function isCents(v) { return v is int && v >= 0; }
+    function isOrder(v) { return v is int && v >= 0; }
+    function isStringOrNull(v) { return v == null || v is string; }
+
+    function switchesShape(s) {
+      return s is map
+        && s.keys().hasAll(['deposits', 'goals', 'vaults', 'rules', 'backups'])
+        && s.keys().hasOnly(['deposits', 'goals', 'vaults', 'rules', 'backups'])
+        && s.deposits is bool && s.goals is bool && s.vaults is bool && s.rules is bool && s.backups is bool;
+    }
+
+    function profileShape(p) {
+      return p is map
+        && p.keys().hasAll(['netIncomeCents', 'fixedCostsCents', 'impulseMonthlyAverageCents', 'discretionaryBudgetCents', 'fixedBreakdown'])
+        && p.keys().hasOnly(['netIncomeCents', 'fixedCostsCents', 'impulseMonthlyAverageCents', 'discretionaryBudgetCents', 'fixedBreakdown'])
+        && isCents(p.netIncomeCents) && isCents(p.fixedCostsCents) && isCents(p.impulseMonthlyAverageCents)
+        && isCents(p.discretionaryBudgetCents) && p.fixedBreakdown is list;
+    }
+
+    function fundShape(f) {
+      return f.keys().hasAll(['version', 'seededAt', 'profile', 'primaryGoalId', 'redirectedIds', 'autoSweep', 'ownerUid', 'ownerName', 'changeId', 'changedBy'])
+        && f.keys().hasOnly(['version', 'seededAt', 'profile', 'primaryGoalId', 'redirectedIds', 'autoSweep', 'ownerUid', 'ownerName', 'changeId', 'changedBy'])
+        && f.version is int && f.seededAt is string && profileShape(f.profile)
+        && isStringOrNull(f.primaryGoalId) && f.redirectedIds is list && f.autoSweep is bool
+        && f.ownerUid == ownerUid() && f.ownerName is string
+        && f.changeId is string && f.changedBy == request.auth.uid;
+    }
+
+    function goalShape(goalId, g) {
+      return g.keys().hasAll(['id', 'name', 'shortName', 'category', 'targetCents', 'savedCents', 'allocationCents', 'vaultId', 'createdAt', 'order'])
+        && g.keys().hasOnly(['id', 'name', 'shortName', 'category', 'targetCents', 'savedCents', 'allocationCents', 'vaultId', 'createdAt', 'order', 'changeId'])
+        && g.id == goalId && g.name is string && g.shortName is string && g.category is string
+        && isCents(g.targetCents) && isCents(g.savedCents) && isCents(g.allocationCents)
+        && g.vaultId is string && g.createdAt is string && isOrder(g.order);
+    }
+
+    function vaultShape(vaultId, v) {
+      return v.keys().hasAll(['id', 'name', 'kind', 'apyBps', 'freeCashCents', 'sealed', 'order'])
+        && v.keys().hasOnly(['id', 'name', 'kind', 'apyBps', 'freeCashCents', 'sealed', 'order', 'changeId'])
+        && v.id == vaultId && v.name is string && v.kind is string && v.apyBps is number
+        && isCents(v.freeCashCents) && v.sealed is bool && isOrder(v.order);
+    }
+
+    function ledgerShape(itemId, i) {
+      return i.keys().hasAll(['id', 'merchant', 'note', 'kind', 'amountCents', 'date', 'order'])
+        && i.keys().hasOnly(['id', 'merchant', 'note', 'kind', 'amountCents', 'date', 'order'])
+        && i.id == itemId && i.merchant is string && i.note is string && i.kind in ['recurring', 'impulse']
+        && isCents(i.amountCents) && i.date is string && isOrder(i.order);
+    }
+
+    function ruleShape(ruleId, r) {
+      return r.keys().hasAll(['id', 'kind', 'merchant', 'label', 'amountCents', 'targetVaultId', 'enabled', 'sweptIds', 'movedCents', 'order'])
+        && r.keys().hasOnly(['id', 'kind', 'merchant', 'label', 'amountCents', 'targetVaultId', 'enabled', 'sweptIds', 'movedCents', 'order'])
+        && r.id == ruleId && r.kind in ['skip', 'roundup'] && isStringOrNull(r.merchant) && r.label is string
+        && isCents(r.amountCents) && isStringOrNull(r.targetVaultId) && r.enabled is bool
+        && r.sweptIds is list && isCents(r.movedCents) && isOrder(r.order);
+    }
+
+    function memberShape(m) {
+      return m.keys().hasAll(['email', 'name', 'switches', 'joinedAt'])
+        && m.keys().hasOnly(['email', 'name', 'switches', 'joinedAt'])
+        && m.email is string && m.name is string && switchesShape(m.switches) && m.joinedAt is timestamp;
+    }
+
+    function inviteShape(email, i) {
+      return i.keys().hasAll(['email', 'switches', 'invitedAt'])
+        && i.keys().hasOnly(['email', 'switches', 'invitedAt'])
+        && i.email == email && email == email.lower() && switchesShape(i.switches) && i.invitedAt is timestamp;
+    }
+
+    // ---- The fund doc ----
+
+    match /funds/main {
+      allow read: if canRead();
+      // The owner's first upload creates the fund, as a replace.
+      allow create: if isOwner() && fundShape(request.resource.data)
+        && fundCreate(batchChange(request.resource.data.changeId));
+      allow update: if fundShape(request.resource.data)
+        && fundUpdate(batchChange(request.resource.data.changeId), resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    function fundCreate(c) { return c != null && c.kind == 'replace'; }
+
+    function fundUpdate(c, before, after) {
+      return c != null && (isOwner() || memberFundFields(c.area, before, after, after.diff(before).affectedKeys()));
+    }
+
+    // The fund fields a member may change in each area, beside the changeId and changedBy stamp.
+    // A deposit or a savings rule clears the primary goal once it is funded.
+    function memberFundFields(area, before, after, changed) {
+      return changed.hasOnly(['changeId', 'changedBy'])
+        || (area == 'backups' && !changed.hasAny(['ownerName']))
+        || (area in ['deposits', 'rules'] && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId'])
+            && after.primaryGoalId == null)
+        || (area == 'goals' && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId', 'redirectedIds', 'autoSweep', 'profile'])
+            && after.profile.diff(before.profile).affectedKeys().hasOnly(['discretionaryBudgetCents']));
+    }
+
+    // ---- Goals and vaults: the money ----
+
+    match /funds/main/goals/{goalId} {
+      allow read: if canRead();
+      allow create: if goalWrite(goalId, null, request.resource.data);
+      allow update: if goalWrite(goalId, resource.data, request.resource.data);
+      allow delete: if goalWrite(goalId, resource == null ? null : resource.data, null);
+    }
+
+    // No goal passes its target when its savings rise. A spend creates or deletes a goal whole.
+    function goalWrite(goalId, before, after) {
+      let id = batchId();
+      let c = batchChange(id);
+      let was = before == null ? 0 : before.savedCents;
+      let now = after == null ? 0 : after.savedCents;
+      return c != null
+        && (after == null || goalShape(goalId, after))
+        && centsMatch(c, id, 'goals/' + goalId, now - was, after)
+        && (c.kind == 'replace' || now <= was || now <= after.targetCents)
+        && (c.kind != 'spend' || before == null || after == null || now == was)
+        && (isOwner() || memberGoalFields(c.area, before, after));
+    }
+
+    // Goals: every field, create and delete. Backups: anything. Deposits and savings rules: savedCents,
+    // and allocationCents only to 0 once the goal is funded. A deposit only adds.
+    function memberGoalFields(area, before, after) {
+      return area in ['goals', 'backups']
+        || (area in ['deposits', 'rules'] && before != null && after != null
+            && fundingFields(area, before, after, after.diff(before).affectedKeys()));
+    }
+
+    function fundingFields(area, before, after, changed) {
+      return changed.hasOnly(['savedCents', 'changeId', 'allocationCents'])
+        && (area != 'deposits' || after.savedCents >= before.savedCents)
+        && (!changed.hasAny(['allocationCents']) || (after.allocationCents == 0 && after.savedCents >= after.targetCents));
+    }
+
+    match /funds/main/vaults/{vaultId} {
+      allow read: if canRead();
+      allow create: if vaultWrite(vaultId, null, request.resource.data);
+      allow update: if vaultWrite(vaultId, resource.data, request.resource.data);
+      allow delete: if vaultWrite(vaultId, resource == null ? null : resource.data, null);
+    }
+
+    // No cash leaves a sealed vault.
+    function vaultWrite(vaultId, before, after) {
+      let id = batchId();
+      let c = batchChange(id);
+      let was = before == null ? 0 : before.freeCashCents;
+      let now = after == null ? 0 : after.freeCashCents;
+      return c != null
+        && (after == null || vaultShape(vaultId, after))
+        && centsMatch(c, id, 'vaults/' + vaultId, now - was, after)
+        && (c.kind == 'replace' || now >= was || (!before.sealed && (after == null || !after.sealed)))
+        && (isOwner() || memberVaultFields(c.area, before, after));
+    }
+
+    // Vaults: the seal. Goals and savings rules: freeCashCents. Deposits: freeCashCents, down only.
+    // Backups: anything. vaultWrite already keeps cash in a sealed vault.
+    function memberVaultFields(area, before, after) {
+      return area == 'backups'
+        || (before != null && after != null && vaultFields(area, before, after, after.diff(before).affectedKeys()));
+    }
+
+    function vaultFields(area, before, after, changed) {
+      return (area == 'vaults' && changed.hasOnly(['sealed']))
+        || (area in ['goals', 'rules'] && changed.hasOnly(['freeCashCents', 'changeId']))
+        || (area == 'deposits' && changed.hasOnly(['freeCashCents', 'changeId'])
+            && after.freeCashCents <= before.freeCashCents);
+    }
+
+    // ---- The ledger and the savings rules ----
+
+    match /funds/main/ledger/{itemId} {
+      allow read: if canRead();
+      allow create, update: if ledgerShape(itemId, request.resource.data) && plainWrite(['backups']);
+      allow delete: if plainWrite(['backups']);
+    }
+
+    match /funds/main/rules/{ruleId} {
+      allow read: if canRead();
+      allow create, update: if ruleShape(ruleId, request.resource.data) && plainWrite(['rules', 'backups']);
+      allow delete: if plainWrite(['rules', 'backups']);
+    }
+
+    // A write in a batch whose area is one of `areas`, or any area for the owner.
+    function plainWrite(areas) {
+      let c = batchChange(batchId());
+      return c != null && (isOwner() || c.area in areas);
+    }
+
+    // ---- Change records: created once, never changed ----
+
+    match /funds/main/changes/{changeId} {
+      allow read: if canRead();
+      allow create: if changeCreate(changeId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // ---- People: the owner invites, sets switches and removes; an invited account joins ----
+
+    match /funds/main/members/{uid} {
+      // A signed-in account reads its own member doc, present or not, to learn whether it has access.
+      allow read: if canRead() || (signedIn() && request.auth.uid == uid);
+      allow create: if memberShape(request.resource.data)
+        && (ownerPeopleWrite() || selfJoin(uid, request.resource.data));
+      allow update: if memberShape(request.resource.data) && ownerPeopleWrite();
+      allow delete: if ownerPeopleWrite();
+    }
+
+    match /funds/main/invites/{email} {
+      allow get: if canRead() || verifiedEmail() == email;
+      allow list: if canRead();
+      allow create, update: if inviteShape(email, request.resource.data) && ownerPeopleWrite();
+      // The invited account removes its own invite in the batch that creates its member doc.
+      allow delete: if ownerPeopleWrite()
+        || (verifiedEmail() == email && existsAfter(memberPath(request.auth.uid)) && batchChange(batchId()) != null);
+    }
+
+    function ownerPeopleWrite() { return isOwner() && batchChange(batchId()) != null; }
+
+    // An invited, verified account creates its own member doc with exactly the invite's switches.
+    function selfJoin(uid, m) {
+      let email = verifiedEmail();
+      return request.auth.uid == uid && uid != ownerUid() && email != null
+        && m.email == email && m.joinedAt == request.time
+        && inviteSwitches(email) == m.switches
+        && batchChange(batchId()) != null;
+    }
+
+    function inviteSwitches(email) {
+      let invite = get(invitePath(email));
+      return invite == null ? null : invite.data.switches;
+    }
+  }
+}

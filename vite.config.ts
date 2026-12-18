@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -14,5 +14,6 @@ function vendorChunk(id: string): string | undefined {
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: { rollupOptions: { output: { manualChunks: vendorChunk } } },
-  test: { environment: 'node' },
+  // The emulator suites run under `npm run test:emulator`, never under `npm test`.
+  test: { environment: 'node', exclude: [...configDefaults.exclude, 'tests/emulator/**'] },
 });

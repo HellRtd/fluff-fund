@@ -12,6 +12,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: TZ=Asia/Colombo npm test
+      # firebase-tools 16 runs the Firestore emulator on Java 25 or later.
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 25 }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ hashFiles('package-lock.json') }}
+          restore-keys: firebase-emulators-
+      - run: npm run test:emulator
       - run: npm run build
       - run: npm run check:budget
       - run: npm run check:contrast
