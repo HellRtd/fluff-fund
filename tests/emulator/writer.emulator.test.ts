@@ -271,6 +271,13 @@ describe('subscribeFund', () => {
     const changes = Object.values(await storedChanges());
     expect(changes).toEqual([expect.objectContaining({ area: 'backups', kind: 'replace', text: 'created the shared fund.', deltas: {} })]);
   });
+
+  test("createFund on an existing fund returns { ok: false, reason: 'failed' } and leaves Leica's savedCents unchanged", async () => {
+    const other = deposit(seed, 'leica', 500000);
+    expect(await owner.fund.createFund(other, owner.user)).toEqual({ ok: false, reason: 'failed' });
+    expect(await stored(`${FUND}/goals/leica`)).toMatchObject({ savedCents: 198500000 });
+    expect(await stored(FUND)).toMatchObject({ changeId: SEED_CHANGE_ID });
+  });
 });
 
 describe('activity', () => {
