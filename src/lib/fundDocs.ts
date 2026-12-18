@@ -157,17 +157,12 @@ export function diffDocs(before: AppState, after: AppState): DocWrite[] {
         writes.push({ path, op: 'set', data: doc });
         continue;
       }
-      // An unchanged item keeps its stored order even if the array shifted.
-      const { order: _order, ...oldFields } = old;
-      const { order: _newOrder, ...newFields } = doc;
-      const changed = changedFields(oldFields, newFields);
+      // The stored order is the item's index in `before` (stored orders stay 0 to n-1).
+      const changed = changedFields(old, doc);
       if (changed) writes.push({ path, op: 'update', ...changed });
     }
     for (const [id, doc] of Object.entries(was)) {
-      if (!(id in now)) {
-        const { order: _order, ...fields } = doc;
-        writes.push({ path: `${collection}/${id}`, op: 'delete', prev: fields });
-      }
+      if (!(id in now)) writes.push({ path: `${collection}/${id}`, op: 'delete', prev: doc });
     }
   }
   return writes;

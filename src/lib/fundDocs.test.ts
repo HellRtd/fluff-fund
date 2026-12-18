@@ -88,7 +88,10 @@ describe('diffDocs', () => {
   test('deleting Leica deletes the goal, updates its vault and clears primaryGoalId on the fund doc', () => {
     const writes = diffDocs(seed, removeGoal(seed, 'leica')!);
     const leica = seed.goals.find((g) => g.id === 'leica')!;
-    expect(writes).toContainEqual({ path: 'goals/leica', op: 'delete', prev: { ...leica } });
+    expect(writes).toContainEqual({ path: 'goals/leica', op: 'delete', prev: { ...leica, order: 0 } });
+    ['tokyo', 'reserve', 'embody', 'op1'].forEach((id, i) =>
+      expect(writes).toContainEqual({ path: `goals/${id}`, op: 'update', data: { order: i }, prev: { order: i + 1 } }),
+    );
     expect(writes).toContainEqual({
       path: 'vaults/fixed-deposit',
       op: 'update',
@@ -96,7 +99,7 @@ describe('diffDocs', () => {
       prev: { freeCashCents: 12_000_000 },
     });
     expect(writes).toContainEqual({ path: 'fund', op: 'update', data: { primaryGoalId: null }, prev: { primaryGoalId: 'leica' } });
-    expect(writes).toHaveLength(3);
+    expect(writes).toHaveLength(7);
   });
 
   test('a new sixth goal sets its doc with order 5', () => {
@@ -104,6 +107,33 @@ describe('diffDocs', () => {
     const set = diffDocs(seed, state).find((w) => w.path === `goals/${id}`)!;
     expect(set.op).toBe('set');
     expect(set.data).toMatchObject({ id, name: 'Standing desk', savedCents: 1_000_000, order: 5 });
+  });
+
+  test('diffDocs after deleting Leica and adding a goal gives the new goal order 4 and renumbers the rest', () => {
+    const { state, id } = createGoal(removeGoal(seed, 'leica')!, newGoal, new Date(2026, 11, 11))!;
+    const writes = diffDocs(seed, state);
+    expect(writes.find((w) => w.path === `goals/${id}`)!.data).toMatchObject({ order: 4 });
+    expect(writes.find((w) => w.path === 'goals/op1')).toEqual({
+      path: 'goals/op1',
+      op: 'update',
+      data: { order: 3 },
+      prev: { order: 4 },
+    });
+  });
+
+  test('diffDocs writes applied to toDocs(before) read back through fromDocs in the order of after', () => {
+    const { state: after } = createGoal(removeGoal(seed, 'leica')!, newGoal, new Date(2026, 11, 11))!;
+    const docs = toDocs(seed);
+    for (const w of diffDocs(seed, after)) {
+      if (w.path === 'fund') {
+        docs.fund = { ...docs.fund, ...w.data };
+        continue;
+      }
+      const [coll, id] = w.path.split('/') as ['goals' | 'vaults' | 'ledger' | 'rules', string];
+      if (w.op === 'delete') delete docs[coll][id];
+      else docs[coll][id] = { ...docs[coll][id], ...w.data };
+    }
+    expect(fromDocs(asRaw(docs, { sortById: true }))!.goals.map((g) => g.id)).toEqual(after.goals.map((g) => g.id));
   });
 
   test('returns [] for equal states', () => {
