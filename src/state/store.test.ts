@@ -424,6 +424,59 @@ describe('the store writes through the FundWriter', () => {
     expect(s().data).toBe(fromSam);
   });
 
+  test("a merged snapshot with only the other person's id, landing before this window's commit answers, shows the server's value within 1 s", async () => {
+    let answer: (result: WriteResult) => void = () => {};
+    const commit = vi.fn<FundWriter['commit']>(() => new Promise((resolve) => (answer = resolve)));
+    const store = createAppStore(seed(), recorder({ commit }).writer);
+    const s = () => store.getState();
+    const leica = () => s().data.goals.find((g) => g.id === 'leica')!.allocationCents;
+    s().setAllocation('leica', 5_000_000);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(commit).toHaveBeenCalledTimes(1);
+    // Firestore delivers this window's change-1 and Sam's change-2 as one snapshot, stamped change-2.
+    const merged = structuredClone(s().data);
+    merged.goals = merged.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 6_000_000 } : g));
+    s().receive(merged, 'sam-uid', 'change-2');
+    await vi.advanceTimersByTimeAsync(2000);
+    // The fallback never replaces data while this window's write is out.
+    expect(leica()).toBe(5_000_000);
+    answer({ ok: true, changeId: 'change-1' });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(leica()).toBe(5_000_000);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s().data).toBe(merged);
+    expect(leica()).toBe(6_000_000);
+  });
+
+  test("a merged snapshot with only the other person's id, landing before a capped deposit answers, shows the server's figures and their change within 1 s", async () => {
+    const server = leicaNeeds(300_000);
+    let merged: AppState | undefined;
+    let answer = () => {};
+    const transact = vi.fn<FundWriter['transact']>(
+      (plan) =>
+        new Promise((resolve) => {
+          const planned = plan(server)!;
+          // Firestore delivers this window's change-9 and Sam's change-10 as one snapshot, stamped change-10.
+          merged = { ...structuredClone(planned.state), autoSweep: true };
+          answer = () => resolve({ ok: true, ...planned, changeId: 'change-9' });
+        }),
+    );
+    const store = createAppStore(seed(), recorder({ transact }).writer);
+    const s = () => store.getState();
+    s().quickFund('leica', 500_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transact).toHaveBeenCalledTimes(1);
+    s().receive(merged!, 'sam-uid', 'change-10');
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s().toasts.at(-1)!.text).toBe(`Added ${formatMoney(300_000)} to Leica Q3, all it still needed.`);
+    expect(s().data.autoSweep).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s().data).toBe(merged);
+    expect(s().data.autoSweep).toBe(true);
+    expect(s().data.goals.find((g) => g.id === 'leica')!.savedCents).toBe(server.goals[0]!.targetCents);
+  });
+
   test('a refused commit after a deferred snapshot shows that snapshot', async () => {
     const store = createAppStore(seed(), recorder({ commit: async () => ({ ok: false, reason: 'denied' }) }).writer);
     const s = () => store.getState();

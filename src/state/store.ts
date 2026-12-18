@@ -168,6 +168,8 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
   let owed: string | null = null;
   /** The change ids snapshots carried since `data` last followed one. */
   const stamps = new Set<string>();
+  /** The change ids this window's writes returned since `data` last followed a snapshot. */
+  const mine = new Set<string>();
   /** True while serverData holds a snapshot that `data` has not followed. */
   let behind = false;
   /** Shows the newest snapshot when the owed id does not come: a reconnect delivers only the newest id. */
@@ -204,11 +206,22 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       fallback = undefined;
     };
 
+    /** Starts the wait for the owed id. When it ends, serverData shows once no write is out. */
+    const startFallback = () => {
+      if (fallback !== undefined) return;
+      fallback = setTimeout(() => {
+        fallback = undefined;
+        owed = null;
+        catchUp();
+      }, STAMP_WAIT_MS);
+    };
+
     /** Shows the snapshot `state`. Data equal to it keeps its object, so the model is not computed again (P3). */
     const follow = (state: AppState) => {
       owed = null;
       behind = false;
       stamps.clear();
+      mine.clear();
       stopFallback();
       const { data: shown, serverData } = get();
       const next = diffDocs(shown, state).length === 0 ? shown : state;
@@ -236,8 +249,11 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
         inFlight--;
         if (changeId !== undefined) {
           stopFallback();
+          mine.add(changeId);
           owed = stamps.has(changeId) ? null : changeId;
           if (owed === null) behind = true;
+          // Firestore can merge this write with the other person's later one under their id alone.
+          else if ([...stamps].some((id) => !mine.has(id))) startFallback();
         }
         catchUp();
       };
@@ -650,13 +666,7 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
         // While this window's writes are out or owed their snapshot, data keeps them.
         if (changed) set({ serverData: state });
         // A landed write's snapshot can come after an older one, or a reconnect can skip its id.
-        if (owed !== null && fallback === undefined) {
-          fallback = setTimeout(() => {
-            fallback = undefined;
-            owed = null;
-            catchUp();
-          }, STAMP_WAIT_MS);
-        }
+        if (owed !== null) startFallback();
       },
 
       setSession(patch) {
