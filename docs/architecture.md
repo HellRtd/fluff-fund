@@ -1,7 +1,9 @@
 # Fluff Fund system architecture
 
-Status: **proposed on 2026-12-16.** Once the owner approves it, it binds every
-new figure, store action, stored field, timer, section and dependency. This file
+Status: **binding.** Proposed on 2026-12-16. On 2026-12-18 the owner made it
+the rule for every change: it binds every new figure, store action, stored
+field, timer, section and dependency. A change that cannot follow a principle
+amends this file first, as an owner decision, before any code. This file
 states the rules the app is built on, names the code that already follows each
 one, and lists where the code does not follow them yet.
 
