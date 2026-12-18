@@ -153,8 +153,9 @@ and "Restore backup" pair, a JSON file read through the same validator, makes
 that loss recoverable. A `navigator.storage.persist()` request asks the browser
 to keep the data.
 
-**Check.** A test per version loads a saved state of that version. A stored
-value of the wrong type loads the seed and shows no error.
+**Check.** A test per version loads a saved state of that version. A snapshot
+with a value of the wrong type shows the fund-data-invalid screen and loads no
+seed.
 
 ### P5. Motion is presentation only
 
@@ -177,8 +178,9 @@ way to stop moving content, and 2.3.3 covers motion from interaction.
 ### P6. Idle means idle
 
 **Rule.** With nothing changing, the only app work is the 1 second interest
-tick. Firestore's connection keeps its own timers. Task 9 of the shared fund
-plan measures them, and this file records the count. The tick stops while live
+tick. Firestore's connection keeps its own timers. Task 9 of
+[the shared fund plan](superpowers/plans/2026-12-18-shared-fund.md)
+measures them, and this file records the count. The tick stops while live
 figures are paused and while the tab is hidden. A per-second
 figure writes to its own text node and never re-renders React. An observer is
 created once per element and reacts only to a real change.
@@ -486,7 +488,7 @@ after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
 - [ ] A new action calls a pure transition that returns the state or `null`, and commits through `settle()` (P2).
 - [ ] A money move has Undo; the outcome is announced (P7).
 - [ ] Time comes from the clock module; `src/lib` takes `now` (P3).
-- [ ] A new action has an area and an activity phrase (Task 5 table).
+- [ ] A new action has an area and an activity phrase (Task 5 table in [the shared fund plan](superpowers/plans/2026-12-18-shared-fund.md)).
 - [ ] A new stored field is added to `fundDocs.ts`, `firestore.rules` and a rule test.
 - [ ] A new stored field bumps the version, adds a migration and validation, and has a test with an old saved state (P4).
 - [ ] A new animation uses one library per property and stops under reduced motion and pause (P5).
