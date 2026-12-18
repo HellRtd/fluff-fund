@@ -19,8 +19,12 @@ happens, what a failure looks like, and what leaves the browser.
 ## The system in one page
 
 Fluff Fund is a React 19 single-page app built by Vite 8 into static files. It
-has no server and makes no network request after it loads. All data lives in the
-browser's localStorage.
+has no server of its own. The fund lives in one Firestore document tree,
+`funds/main`, in the owner's Firebase project. Every signed-in device reads it
+live. The owner decided this on 18 Dec 2026
+(`docs/superpowers/specs/2026-12-18-shared-fund-design.md`).
+localStorage keeps `fluff-fund/theme`, the intro flag and `fluff-fund/linked@1`.
+`fluff-fund/state@1` is read once, at the owner's first sign-in.
 
 ```
 Static files from dist/ (any static host; no server)
@@ -34,11 +38,15 @@ Static files from dist/ (any static host; no server)
   Store (src/state/store.ts, zustand)
      | action -> pure transition in src/lib -> settle()
      | adds toast, Undo, announcement
+     | commit hands before and after AppState to the FundWriter
      v
-  Storage (src/lib/storage.ts)
-     | 250 ms after the last change, and on pagehide
+  FundWriter -> Firestore funds/main
+     | one batch per 250 ms pause, with one change record
      v
-  localStorage: fluff-fund/state@1, fluff-fund/theme
+  Snapshot listeners -> fromDocs -> migrateState -> Store
+     | the other person's change shows on this screen
+
+  localStorage: fluff-fund/theme, intro flag, fluff-fund/linked@1
 
   Motion (src/motion) animates wrapper elements around components.
   It never reads or writes money state.
@@ -76,14 +84,17 @@ more than one collection, or a generated id. Setting one field to a value the
 caller gives may stay in the store: the auto-sweep switch, a vault's seal, a
 rule's switch, or an allocation already clamped by `clampAllocation`. The store
 then commits the result
-through `settle()`, adds the toast and Undo, announces the outcome and schedules
-the save. Components never write `data`.
+through `settle()`, adds the toast and Undo, announces the outcome and hands the
+before and after `AppState` to the `FundWriter`. Writes for one subject within
+250 ms merge into one write. Every batch carries one change record. Components
+never write `data`.
 
 **Why.** `settle()` is `withBudgetInLimit(applyFundedRules(data))`. It releases
 the allocation of a funded goal and keeps the discretionary budget inside its
 range. With one write path, no change can skip those rules. Pure transitions run
-in Node tests without React. A list of named actions is also what a sync layer
-would replay later ([Growth path](#growth-path)).
+in Node tests without React. The Firestore copy wins over any local copy (owner, 18 Dec 2026). The
+`FundWriter` turns the difference between two states into Firestore
+writes, so the named actions stay the only source of change.
 
 **Model.** `quickFund`: `planDeposit` decides, `applyDeposit` applies,
 `commitWithToast` settles, toasts and saves. `triggerRule` with `planTrigger`
@@ -119,11 +130,13 @@ stamps.
 
 **Rule.** Everything read from storage is validated field by field before use.
 Each change of shape bumps `AppState.version` and adds a migration from the
-previous version. The key `fluff-fund/state@1` never changes. Anything that fails
-validation falls back to the seed, and loading never throws. Saving is debounced
-by 250 ms and flushed on `pagehide`. A full or blocked store leaves the session
-working, unsaved. Each concern has its own key: state, theme, and the intro's
-session flag.
+previous version. Every Firestore snapshot passes `fromDocs`, then
+`migrateState`. Invalid fund data shows a designed screen and never loads the
+seed, because the seed would overwrite shared data. Loading never throws. The
+key `fluff-fund/state@1` never changes and is read once, at the owner's first
+sign-in, to seed the fund. Each local concern has its own key: theme, the
+intro's session flag and `fluff-fund/linked@1`
+(`docs/superpowers/specs/2026-12-18-shared-fund-design.md`).
 
 **Why.** Data written by an older build, another tab or a person in DevTools
 reaches the same code as fresh seed data. The move from version 1 to version 2
@@ -163,8 +176,10 @@ way to stop moving content, and 2.3.3 covers motion from interaction.
 
 ### P6. Idle means idle
 
-**Rule.** With nothing changing, the only work is the 1 second interest tick.
-It stops while live figures are paused and while the tab is hidden. A per-second
+**Rule.** With nothing changing, the only app work is the 1 second interest
+tick. Firestore's connection keeps its own timers. Task 9 of the shared fund
+plan measures them, and this file records the count. The tick stops while live
+figures are paused and while the tab is hidden. A per-second
 figure writes to its own text node and never re-renders React. An observer is
 created once per element and reacts only to a real change.
 
@@ -193,7 +208,9 @@ It also counts frame callbacks in 3 s: 0 while paused, after a 3 s settle.
 README keyboard map, which `shoot.mjs` walks. Outcomes are announced through the
 one live region (`announce()` in the store). Money moves (deposits, deletes,
 purchases, rule triggers) carry Undo. Toggles switch back in place. A later
-change removes Undo from older toasts. Every drag has a button alternative.
+change removes Undo from older toasts. Undo reverts the undoing person's own
+fields and refuses when the other person changed them since. A deposit's Undo
+returns its cents to the vaults it drew from. Every drag has a button alternative.
 
 **Model.** `ui/Announcer.tsx`, `withoutUndo` in the store, and the − and +
 buttons beside each split pill.
@@ -208,14 +225,20 @@ VoiceOver walk runs before a release.
 | Failure | Screen |
 |---|---|
 | Storage blocked or full | The session keeps working, unsaved |
-| Stored data invalid | The seed loads |
+| Signed out | The sign-in screen |
+| Not invited | The no-access screen |
+| Firebase not set up | A screen naming `src/firebase/config.ts` |
+| Fund data invalid | A screen offering Restore backup to those allowed |
+| Write refused or failed | A toast, and the server's figures come back |
+| Offline | The offline bar, with every action blocked |
 | A section throws while rendering | That section reads "This section could not be drawn" with a Reload button; the rest of the page keeps working |
 | Anything else throws while rendering | A root boundary offers Reload and Reset demo data |
 
 **Why.** React removes the whole tree after an uncaught render error, so one bad
 goal record would blank the page.
 
-**Model.** `loadState`'s fallback to the seed is the pattern for data.
+**Model.** The fund-data-invalid screen is the pattern for data. A local
+fallback to the seed would overwrite shared data.
 `RootBoundary` and `SectionBoundary` in `src/components/ui/` are the pattern for
 the tree. `src/Root.tsx` puts the root boundary above `App`, so a throw in App's
 own hooks still shows it. A failed section draws again when the stored data
@@ -230,7 +253,9 @@ targets section shows the message.
 239 kB at `e05a40c`: react-dom 65.6, framer-motion 60.2, gsap with @gsap/react
 56.0, app code 42.4, locomotive-scroll with lenis 10.4, and the rest 4.5.
 Libraries ship in their own chunks (react, motion, gsap, scroll), so a change to
-app code leaves them cached. Every chunk stays under Vite's 500 kB warning.
+app code leaves them cached. The sign-in gate paints from the entry chunk.
+Firebase Auth and Firestore load in later chunks, each under 500 kB raw. Every
+chunk stays under Vite's 500 kB warning.
 `scripts/bundle-budget.mjs` checks both limits. When a feature would cross the
 budget, `lazy()` is the tool: the part loads behind its own `<Suspense>`
 placeholder. A placeholder has the section's own shape and size and
@@ -245,26 +270,36 @@ gzip budget can be held.
 **Check.** `npm run check:budget` passes. A new dependency's gzip size goes in
 the commit message that adds it.
 
-### P10. Nothing leaves the browser
+### P10. Data goes only to the owner's Firebase project
 
-**Rule.** After it loads, the app makes no network request: no analytics, no
-error reporting service, no remote fonts or images. Fonts ship with the build
-through Fontsource. Errors caught by P8's boundaries go to the browser console
-with the section's name. Any outbound call is an owner decision, recorded in this
-file before it ships.
+**Rule.** After it loads, the app sends requests only to these hosts:
 
-**Why.** The README promises that data stays in the browser and nothing is sent
-anywhere. The data is personal finance.
+- `firestore.googleapis.com`
+- `identitytoolkit.googleapis.com`
+- `securetoken.googleapis.com`
+- the project's `firebaseapp.com` auth domain, for the Google sign-in popup.
+
+There is no analytics and no error reporting service. No remote fonts or
+images load. Fonts ship with the build through Fontsource. Errors caught by P8's
+boundaries go to the browser console with the section's name. Any other host is
+an owner decision, recorded in this file first
+(`docs/superpowers/specs/2026-12-18-shared-fund-design.md`).
+
+**Why.** The data is personal finance. Two people read it, so it stays inside
+one project the owner controls.
 
 **Check.** Load the production build with the Network panel open, then use every
-section. After the first load, no request appears. `shoot.mjs` can assert the
-same by recording requests after load.
+section. After the first load, every request goes to a host in the list.
+`shoot.mjs` can assert the same by recording requests after load. Tests send
+requests only to the local emulators.
 
 ### P11. Every claim is measured and gated
 
-**Rule.** Every push runs the gates in CI: `npm test`, `npm run build`,
+**Rule.** Every push runs the gates in CI: `npm test`, `npm run test:emulator`,
+`npm run build`,
 `node scripts/contrast.mjs` (exits 1 on a failing pair) and a quick `shoot.mjs`
-group (axe in both themes, overflow at 320 px, the keyboard walk). A speed or
+group (axe in both themes, overflow at 320 px, the keyboard walk). The browser
+group runs against the emulators. A speed or
 size claim is measured on a production build, and the number goes into the
 commit or doc that makes the claim.
 
@@ -280,15 +315,14 @@ quick group, on every push to `main`.
 ## What does not apply yet
 
 Rules written for server-rendered apps have nothing to act on here, because
-Fluff Fund has one page, no server and no backend. Each applies once the app
+Fluff Fund has one page and no server of its own. Each applies once the app
 gains what it needs.
 
 | Rule from server-rendered apps | Why not now | Applies when |
 |---|---|---|
 | The URL is the only contract between pages | One page; state is in storage | Routes or shareable links arrive. Links then carry ids, such as a goal id, and never figures |
-| Start every backend call at the top of the request | No backend calls | A backend exists |
+| Start every backend call at the top of the request | The only backend is Firestore, read by live listeners | A backend with request-time calls exists |
 | Stream each section from the server | No server render | P9's lazy sections already follow its placeholder rule |
-| One authoritative source prices | The device's own state is the only copy | Sync arrives, and the owner decides which copy wins |
 | Server memory keeps answers briefly | No server | A backend exists |
 | Server actions and the router queue | No server actions | A backend exists |
 
@@ -302,11 +336,8 @@ gains what it needs.
 2. **Real data entry.** Forms for income, fixed costs and the ledger validate
    with the same field rules as storage (P4), and each edit is a store action
    (P2).
-3. **Several devices.** The device stays the primary copy, which is the
-   local-first model. A sync engine sits behind the store and replays P2's named
-   actions. Conflict rules, accounts and encryption are owner decisions before
-   any build. The rules in [What does not apply yet](#what-does-not-apply-yet)
-   start to apply here.
+3. **Several devices.** Decided on 18 Dec 2026 (`docs/superpowers/specs/2026-12-18-shared-fund-design.md`):
+   online only, one Firestore copy, offline use a non-goal.
 4. **More data.** Imported statements could outgrow localStorage, which holds
    about 5 MB per site. IndexedDB then replaces it behind the same `loadState`
    and `saveState` functions.
@@ -319,7 +350,10 @@ gains what it needs.
 | IndexedDB | The whole state is a few kB, and localStorage is simple and synchronous | Data nears 1 MB or needs history |
 | A schema library (Zod, Valibot) | The hand-written validator covers version 2 with 7 tests and no dependency | Version 3, or real-data forms, where one schema would type, validate and migrate |
 | React Compiler | The hot path is one memo (P3) | A profile shows re-render cost (P11) |
-| A server-state cache (TanStack Query) | No server state | Sync arrives |
+| A server-state cache (TanStack Query) | Firestore listeners already cache and update the state | A second backend arrives |
+| Supabase | Free projects pause after about a week | The owner moves off Firebase |
+| Own server | Upkeep for two users | The user count grows |
+| Offline-first sync | Offline use is a non-goal | The owner wants offline use |
 | Framer Motion's `LazyMotion` with `m` components | Converting every `motion.*` element touches most components, and the budget holds without it | First-load JavaScript nears 250 kB gzip |
 
 ## Conformance on 2026-12-16, after the fixes
@@ -452,6 +486,8 @@ after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
 - [ ] A new action calls a pure transition that returns the state or `null`, and commits through `settle()` (P2).
 - [ ] A money move has Undo; the outcome is announced (P7).
 - [ ] Time comes from the clock module; `src/lib` takes `now` (P3).
+- [ ] A new action has an area and an activity phrase (Task 5 table).
+- [ ] A new stored field is added to `fundDocs.ts`, `firestore.rules` and a rule test.
 - [ ] A new stored field bumps the version, adds a migration and validation, and has a test with an old saved state (P4).
 - [ ] A new animation uses one library per property and stops under reduced motion and pause (P5).
 - [ ] A new timer or observer is created once and stops when paused or hidden (P6).
