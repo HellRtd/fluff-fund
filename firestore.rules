@@ -54,7 +54,7 @@ service cloud.firestore {
         && c.deltas is map && c.deltas.size() <= 5
         && getAfter(fundPath()).data.changeId == id
         && (isOwner() || memberMay(c.area, c.kind))
-        && deltasHold(id, c.kind, c.deltas)
+        && deltasHold(id, c.area, c.kind, c.deltas)
         && (id.matches('undo-.+') ? undoHolds(id, c) : !c.keys().hasAny(['undoes']));
     }
 
@@ -95,12 +95,13 @@ service cloud.firestore {
         && (area == 'people' ? !exists(memberPath(request.auth.uid)) : m.data.switches[area] == true);
     }
 
-    // move: the deltas sum to 0. spend: one goal, deleted, or recreated by an Undo. edit: no deltas.
-    // replace: no checks.
-    function deltasHold(id, kind, d) {
+    // move: the deltas sum to 0, and list at least one goal or vault outside Goals, where deleting a
+    // goal with Rs 0 moves nothing. spend: one goal, deleted, or recreated by an Undo. edit: no
+    // deltas. replace: no checks.
+    function deltasHold(id, area, kind, d) {
       return kind == 'replace'
         || (kind == 'edit' && d.size() == 0)
-        || (kind == 'move' && sumOf(d.values()) == 0 && entriesHold(id, d))
+        || (kind == 'move' && (d.size() > 0 || area == 'goals') && sumOf(d.values()) == 0 && entriesHold(id, d))
         || (kind == 'spend' && d.size() == 1 && d.keys()[0].matches('goals/[^/]+') && entriesHold(id, d));
     }
 
@@ -224,16 +225,20 @@ service cloud.firestore {
 
     function fundUpdate(c, before, after) {
       return c != null
-        && (isOwner() || memberFundFields(c.area, 'undoes' in c, before, after, after.diff(before).affectedKeys()));
+        && (isOwner() || memberFundFields(c, before, after, after.diff(before).affectedKeys()));
     }
 
     // The fund fields a member may change in each area, beside the changeId and changedBy stamp.
-    // A deposit or a savings rule clears the primary goal once it is funded; its Undo puts it back.
-    function memberFundFields(area, undo, before, after, changed) {
+    // A deposit or a savings rule clears the primary goal once it is funded. Its Undo sets it back
+    // only from none, and only to a goal in the Undo's deltas.
+    function memberFundFields(c, before, after, changed) {
+      let area = c.area;
       return changed.hasOnly(['changeId', 'changedBy'])
         || (area == 'backups' && !changed.hasAny(['ownerName']))
         || (area in ['deposits', 'rules'] && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId'])
-            && (undo || after.primaryGoalId == null))
+            && ('undoes' in c
+              ? before.primaryGoalId == null && ('goals/' + after.primaryGoalId) in c.deltas
+              : after.primaryGoalId == null))
         || (area == 'goals' && changed.hasOnly(['changeId', 'changedBy', 'primaryGoalId', 'redirectedIds', 'autoSweep', 'profile'])
             && after.profile.diff(before.profile).affectedKeys().hasOnly(['discretionaryBudgetCents']));
     }
@@ -263,7 +268,9 @@ service cloud.firestore {
     }
 
     // Goals: every field, create and delete. Backups: anything. Deposits and savings rules: savedCents
-    // up only, and allocationCents only to 0 once the goal is funded. Their Undo reverses both.
+    // up only, and allocationCents only to 0 once the goal is funded. Their Undo sets allocationCents
+    // back only from 0, on a goal it takes from funded to below target. A goal whose savedCents
+    // change is in the deltas, by centsMatch.
     function memberGoalFields(area, undo, before, after) {
       return area in ['goals', 'backups']
         || (area in ['deposits', 'rules'] && before != null && after != null
@@ -271,9 +278,11 @@ service cloud.firestore {
     }
 
     function fundingFields(undo, before, after, changed) {
+      let same = !changed.hasAny(['allocationCents']);
       return changed.hasOnly(['savedCents', 'changeId', 'allocationCents'])
-        && (undo || (after.savedCents >= before.savedCents
-          && (!changed.hasAny(['allocationCents']) || (after.allocationCents == 0 && after.savedCents >= after.targetCents))));
+        && (undo
+          ? same || (before.allocationCents == 0 && before.savedCents >= before.targetCents && after.savedCents < after.targetCents)
+          : after.savedCents >= before.savedCents && (same || (after.allocationCents == 0 && after.savedCents >= after.targetCents)));
     }
 
     match /funds/main/vaults/{vaultId} {

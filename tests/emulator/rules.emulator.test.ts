@@ -1,7 +1,7 @@
 // firestore.rules against the Firestore emulator: who reads, which switch opens which fields, and that
 // money adds up. Run with `npm run test:emulator`.
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AREAS, DEFAULT_SWITCHES, type Area, type Switches } from '../../src/lib/access';
 import { applyDeposit, planDeposit } from '../../src/lib/finance';
@@ -42,6 +42,7 @@ const COLLECTION_NAMES = ['goals', 'vaults', 'ledger', 'rules', 'members', 'invi
 const DEPOSIT: Meta = { area: 'deposits', kind: 'move', text: 'added Rs 5,000 to Leica Q3.' };
 const ALL_ON: Switches = { deposits: true, goals: true, vaults: true, rules: true, backups: true };
 const NONE: Switches = { deposits: false, goals: false, vaults: false, rules: false, backups: false };
+const GOALS_OFF: Switches = { ...DEFAULT_SWITCHES, goals: false };
 
 let env: RulesTestEnvironment;
 let owner: Ctx;
@@ -398,6 +399,79 @@ describe('undo', () => {
     await assertSucceeds(batchFor(member, funded, seed, UNDO_DEPOSIT, batch.changeId).commit());
     expect((await getDoc(doc(member.db, FUND))).get('primaryGoalId')).toBe('leica');
     expect((await getDoc(doc(member.db, `${FUND}/goals/leica`))).get('allocationCents')).toBe(4000000);
+  });
+
+  /** Puts the member's empty Deposits move in place with the rules off, as the rules now refuse it. */
+  async function plantEmptyMove(id: string): Promise<void> {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      await setDoc(doc(db, `${FUND}/changes/${id}`), { by: MEMBER.uid, at: serverTimestamp(), area: 'deposits', kind: 'move', text: 'moved Rs 0.', deltas: {} });
+    });
+  }
+
+  test('an empty move under Deposits or Savings rules is refused; Goals deletes a goal with Rs 0 as an empty move', async () => {
+    await setMemberSwitches(env, { ...GOALS_OFF, rules: true });
+    await assertFails(batchFor(member, seed, seed, DEPOSIT).commit());
+    await assertFails(batchFor(member, seed, seed, { area: 'rules', kind: 'move', text: 'ran Skip coffee: Rs 0 moved.' }).commit());
+
+    await setMemberSwitches(env, {});
+    const bike = { name: 'Bike', category: 'Travel', targetCents: 100000, startingCents: 0, vaultId: 'buffer', allocationCents: 0, makePrimary: false };
+    const added = must(createGoal(seed, bike, NOW));
+    await assertSucceeds(batchFor(member, seed, added.state, { area: 'goals', kind: 'edit', text: 'added the goal Bike.' }).commit());
+    const removed = must(removeGoal(added.state, added.id));
+    const del = batchFor(member, added.state, removed, { area: 'goals', kind: 'move', text: 'deleted Bike.' });
+    expect(del.change!.deltas).toEqual({});
+    await assertSucceeds(del.commit());
+  });
+
+  test("with Goals off, an Undo sets no allocation and no primary goal on a goal its deltas leave alone", async () => {
+    // Leica is funded with no allocation and nothing is primary.
+    const state = { ...withGoal(seed, 'leica', { savedCents: 215000000, allocationCents: 0 }), primaryGoalId: null };
+    await seedFund(env, { state, member: GOALS_OFF });
+    for (const id of ['empty-a', 'empty-b']) await plantEmptyMove(id);
+    await assertFails(batchFor(member, state, withGoal(state, 'tokyo', { allocationCents: 99900000 }), UNDO_DEPOSIT, 'empty-a').commit());
+    await assertFails(batchFor(member, state, { ...state, primaryGoalId: 'tokyo' }, UNDO_DEPOSIT, 'empty-b').commit());
+
+    // The Undo of a Tokyo deposit cannot give Leica an allocation: Leica's savings do not fall.
+    const toTokyo = deposit(state, 'tokyo', 500000);
+    const tokyo = batchFor(member, state, toTokyo, DEPOSIT);
+    await assertSucceeds(tokyo.commit());
+    await assertFails(batchFor(member, toTokyo, withGoal(state, 'leica', { allocationCents: 4000000 }), UNDO_DEPOSIT, tokyo.changeId).commit());
+    await assertSucceeds(batchFor(member, toTokyo, state, UNDO_DEPOSIT, tokyo.changeId).commit());
+  });
+
+  test('an Undo sets an allocation only from 0 on a goal it takes back below target, and a primary goal only from none to a goal in its deltas', async () => {
+    // Leica stays below target, so its Undo cannot raise its allocation, even from 0.
+    const unallocated = withGoal(seed, 'leica', { allocationCents: 0 });
+    await seedFund(env, { state: unallocated, member: GOALS_OFF });
+    const small = deposit(unallocated, 'leica', 500000);
+    const batch = batchFor(member, unallocated, small, DEPOSIT);
+    await assertSucceeds(batch.commit());
+    await assertFails(batchFor(member, small, seed, UNDO_DEPOSIT, batch.changeId).commit());
+
+    // A deposit that funds Leica but keeps its allocation: the Undo cannot change it, as it is not 0.
+    await seedFund(env, { member: GOALS_OFF });
+    const kept = withGoal(deposit(seed, 'leica', 16500000), 'leica', { allocationCents: 4000000 });
+    const funding = batchFor(member, seed, kept, DEPOSIT);
+    await assertSucceeds(funding.commit());
+    await assertFails(batchFor(member, kept, withGoal(seed, 'leica', { allocationCents: 9000000 }), UNDO_DEPOSIT, funding.changeId).commit());
+    await assertSucceeds(batchFor(member, kept, seed, UNDO_DEPOSIT, funding.changeId).commit());
+
+    // The primary goal changes only from none: here Leica is primary and Tokyo is in the deltas.
+    await seedFund(env, { member: GOALS_OFF });
+    const toTokyo = deposit(seed, 'tokyo', 500000);
+    const tokyo = batchFor(member, seed, toTokyo, DEPOSIT);
+    await assertSucceeds(tokyo.commit());
+    await assertFails(batchFor(member, toTokyo, { ...seed, primaryGoalId: 'tokyo' }, UNDO_DEPOSIT, tokyo.changeId).commit());
+
+    // From none, only to a goal in the deltas: Tokyo is not in a Leica deposit's.
+    const noPrimary = { ...seed, primaryGoalId: null };
+    await seedFund(env, { state: noPrimary, member: GOALS_OFF });
+    const five = deposit(noPrimary, 'leica', 500000);
+    const leica = batchFor(member, noPrimary, five, DEPOSIT);
+    await assertSucceeds(leica.commit());
+    await assertFails(batchFor(member, five, { ...noPrimary, primaryGoalId: 'tokyo' }, UNDO_DEPOSIT, leica.changeId).commit());
+    await assertSucceeds(batchFor(member, five, noPrimary, UNDO_DEPOSIT, leica.changeId).commit());
   });
 
   test('the member with Savings rules on undoes a skip rule run; the reverse without an Undo is refused', async () => {
