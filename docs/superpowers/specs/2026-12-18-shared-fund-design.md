@@ -30,7 +30,7 @@ The owner wants two things:
 - The owner signs in on a phone and a laptop and sees the same numbers on both.
 - A change by either person shows on the other's open screen within 2 seconds.
 - The second person can do exactly what the owner's switches allow. The server refuses everything else, whatever the browser sends.
-- A deposit made by both people at the same moment keeps both amounts.
+- Two deposits made at the same moment both apply. Each is checked against the fund as the other left it.
 - The owner's existing local data moves into the shared fund on first sign-in, unchanged to the cent.
 
 ## Non-goals
@@ -72,6 +72,8 @@ The member can always read the whole fund, including income and fixed costs, and
 
 *(call)* The budget, auto-sweep and ledger redirect actions sit under Goals, because each one changes how money splits across goals.
 
+*(call)* A deposit also draws cash from vaults, and can clear a funded goal's allocation and the primary goal. The Deposits switch covers those writes when they come from a deposit.
+
 Only the owner can invite, remove the member and change switches. A switch change applies to the member's next action, with no reload.
 
 Screens hide or disable what the member cannot do, with a short reason ("The owner has turned off vault changes."). The server rules are the real check; the screens only save a refused round trip.
@@ -88,6 +90,10 @@ Before sign-in, the page shows the Fluff Fund name, one sentence on what signing
 
 The owner opens a Sharing panel (owner only), types the member's email address and sets the switches. The member signs in with that Google account and joins the fund. The owner can remove the member; the member's next read or write is refused.
 
+*(call)* Any other Google account can sign in, then sees "This Google account has no access to a fund. Ask the owner to invite you." It cannot read, write or create a fund, so it uses no Firestore quota.
+
+*(call)* The rules name the owner by Firebase user id, an opaque string set once at setup. The owner's email stays out of the public repo.
+
 ### Data in Firestore
 
 *(call)* One fund, stored in Firestore location `asia-south1` (Mumbai), the closest to Colombo. The location cannot change later.
@@ -99,7 +105,19 @@ The owner opens a Sharing panel (owner only), types the member's email address a
 
 Splitting items into their own documents lets the rules tell a deposit (a change to one goal's `savedCents`) from a goal edit, and keeps two people's edits to different goals from colliding.
 
-Every amount stays integer cents. A deposit adds with Firestore's `increment()`, so two deposits at once both land. Other fields take the last write.
+Every amount stays integer cents. Other fields take the last write.
+
+*(call)* A deposit runs as a Firestore transaction. It reads the goal and the vaults, runs `planDeposit`, and writes the result. If the other person changed any of them first, Firestore re-runs it on the new figures. The second of two deposits is then capped as a single deposit is today: at what the goal still needs, or refused when unsealed vaults lack the cash. No goal passes its target and no vault drops below Rs 0.
+
+### What the server checks
+
+*(call)* Security rules check three things on every write, on the free Spark plan:
+
+1. The writer is the owner or the member. Nobody else reads or writes.
+2. Each changed field sits in an area whose switch is on (the table in Who can do what). Owner-only actions refuse the member.
+3. Money that moves between goals and vaults adds up. A goal's rise in `savedCents` equals the fall in vault `freeCashCents`, no vault drops below Rs 0, no sealed vault is drawn, and no goal passes its target. The rules read each goal and vault before and after the write; the fund has four vaults and no action adds one.
+
+Other values (names, targets, allocations) are checked for type and range only: integer cents, never below 0. A member who edits the page's code could therefore set an odd allocation inside an area their switch opens, and could not create money. Re-running every store action on the server needs Cloud Functions, which needs the paid Blaze plan; that is out of scope.
 
 ### Live updates
 
@@ -109,7 +127,7 @@ The store listens to the fund with Firestore snapshot listeners and rebuilds `Ap
 
 Today Undo restores a whole saved `AppState`. With two people, that would erase the other person's changes made in between.
 
-Undo now reverts only the fields the undone action changed. If the other person has changed one of those fields since, Undo is refused with "Undo is not possible. {Name} changed this since." A deposit's undo subtracts with `increment()`.
+Undo now reverts only the fields the undone action changed. If the other person has changed one of those fields since, Undo is refused with "Undo is not possible. {Name} changed this since." A deposit's undo runs as a transaction that returns its own cents to the vaults they came from, even if the other person deposited since.
 
 ### Offline
 
@@ -129,7 +147,9 @@ Download backup stays, for both people. Restore needs the Backups switch and rep
 
 ### Activity
 
-A short list, newest first, shows each change with the person's name and time: "{Name} added Rs 5,000 to Leica. 10:42." *(call)* It keeps the last 100 entries.
+A short list, newest first, shows each change with the person's name and time: "{Name} added Rs 5,000 to Leica. 10:42."
+
+*(call)* The list is a record nobody can rewrite. Every member write adds one entry in the same batch, and the rules require it. Each entry carries the writer's user id, checked against the signed-in account. Nobody edits or deletes entries. The list shows the newest 100; older entries stay stored, a few kB a year.
 
 ## Constraints
 
@@ -150,4 +170,5 @@ A short list, newest first, shows each change with the person's name and time: "
 ## Owner steps outside the code
 
 - Create the Firebase project with the owner's Google account, turn on Google sign-in, Firestore in `asia-south1`, and Hosting.
+- Sign in once on the deployed app, copy the user id from the console's Authentication tab, and hand it to the builder for the rules.
 - Give CI a deploy credential as a GitHub secret, or deploy by hand with `firebase deploy`.
