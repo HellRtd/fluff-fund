@@ -156,7 +156,7 @@ Principles: P1, P2, P4. No dependencies added.
   test('diffDocs returns [] for equal states');
   test('moneyDeltas sums to 0 for a deposit, a delete and a new goal with starting cents');
   test('moneyDeltas for markPurchased on Leica is { "goals/leica": -198500000 }');
-  test('fundSummary of the seed is 5 goals and Rs 7,945,000 saved', () => expect(fundSummary(seed)).toEqual({ goals: 5, savedCents: 794500000 }));
+  test('fundSummary of the seed is 5 goals and Rs 7,947,000 saved', () => expect(fundSummary(seed)).toEqual({ goals: 5, savedCents: 794700000 }));
   test('accessSentence with the defaults', () => expect(accessSentence('Sam', DEFAULT_SWITCHES)).toBe(
     'Sam can add money to goals and change goals. Sam cannot change vault seals, change savings rules or restore backups.'));
   test('accessSentence with every switch on', () => expect(accessSentence('Sam', allOn)).toBe(
@@ -469,7 +469,7 @@ Gate copy, by status. Every screen shows the "Fluff Fund" wordmark first.
 | not-set-up | `Fluff Fund is not connected to Firebase yet. The owner adds the project settings to src/firebase/config.ts.` | none |
 | invalid | `The fund's data could not be read. Restore a backup to repair it.` | `Restore backup` when allowed, `Sign out` |
 | failed | `The fund could not be loaded. Check your connection and reload.` | `Reload` |
-| choose | `This browser holds its own copy. Which one should the fund keep?` | `Keep the shared fund` with `5 goals, Rs 7,945,000 saved`; `Use this browser's copy` with its own figures |
+| choose | `This browser holds its own copy. Which one should the fund keep?` | `Keep the shared fund` with `5 goals, Rs 7,947,000 saved`; `Use this browser's copy` with its own figures |
 
 - The `choose` figures come from `fundSummary`.
 - The footer line `Data stays in this browser.` becomes `Saved in the owner's Firebase project.`
