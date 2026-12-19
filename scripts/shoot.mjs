@@ -15,7 +15,10 @@
 // drag, linked pills, persistence, paused and reduced-motion pulses, reflow at 320 to 1440 px). Task 11: the Unassigned pill
 // (one copy per width, ring, pulse, dialog, assign), the drawer's rebalance tradeoff, monthly pacing and the rollover segment.
 // Task 12: savings micro-rules (skip button, counter, round-up sweep, rule form, chip flight, reduced motion).
-// Exits 1 on any error or violation.
+// The shared fund groups: the signed-out gate (?as=none), the owner's sharing panel by keyboard (invite, the
+// Vaults switch and its sentence, Esc), the member's limits (?as=member), the offline bar, and an owner and a
+// member side by side (a deposit within 2000 ms, then removal to the no-access screen with no console error).
+// Prints the axe run count at the end. Exits 1 on any error or violation.
 // Every check group gets a fresh browser context. Groups not about the intro set its session flag.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -70,13 +73,23 @@ async function resetFund(page) {
   await page.reload({ waitUntil: 'load' });
 }
 
+/** The app's URL signed in as `as` (`?as=owner|member|outsider|none`, emulatorSignIn). No `as` signs in as the owner. */
+function urlAs(as) {
+  if (!as) return url;
+  const u = new URL(url);
+  u.searchParams.set('as', as);
+  return u.href;
+}
+
 /**
  * A fresh fund and a fresh context with the theme stored. `intro: true` leaves the intro's session flag
- * unset. With no `?as=` in the URL the page signs in as the owner (emulatorSignIn).
+ * unset. With no `?as=` in the URL the page signs in as the owner (emulatorSignIn). `wipe: false` keeps
+ * the fund, for a second person's page in the same group. `as` names the person in failure labels.
+ * `errors` collects this page's console errors, each also a failure, except those `expected` returns true for.
  */
 async function freshPage(browser, theme, viewport, options = {}) {
-  const { intro = false, ...contextOptions } = options;
-  await wipeFund();
+  const { intro = false, wipe = true, as, expected = () => false, ...contextOptions } = options;
+  if (wipe) await wipeFund();
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...contextOptions });
   await context.addInitScript(
     ([t, key, skipIntro]) => {
@@ -90,21 +103,27 @@ async function freshPage(browser, theme, viewport, options = {}) {
     [theme, INTRO_KEY, !intro],
   );
   const page = await context.newPage();
-  const label = `${theme} ${viewport.width}px`;
+  const label = `${theme} ${viewport.width}px${as ? ` as ${as}` : ''}`;
+  const errors = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') fail(`console error (${label}): ${m.text()}`);
+    if (m.type() !== 'error' || expected(m.text())) return;
+    errors.push(m.text());
+    fail(`console error (${label}): ${m.text()}`);
   });
-  page.on('pageerror', (e) => fail(`page error (${label}): ${e.message}`));
-  return { context, page };
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    fail(`page error (${label}): ${e.message}`);
+  });
+  return { context, page, errors };
 }
 
 /** Loads and settles at the top without walking the page, so scroll reveals below are still waiting. */
 async function loadPage(browser, theme, viewport, options = {}) {
-  const { context, page } = await freshPage(browser, theme, viewport, options);
-  await page.goto(url, { waitUntil: 'load' });
+  const { context, page, errors } = await freshPage(browser, theme, viewport, options);
+  await page.goto(urlAs(options.as), { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(SETTLE_MS);
-  return { context, page };
+  return { context, page, errors };
 }
 
 async function openPage(browser, theme, viewport, options = {}) {
@@ -121,7 +140,11 @@ async function openPage(browser, theme, viewport, options = {}) {
   return { context, page };
 }
 
+/** Every axe run, printed at the end beside the result. */
+let axeRuns = 0;
+
 async function runAxe(page, label) {
+  axeRuns++;
   await page.addScriptTag({ path: axePath });
   const violations = await page.evaluate(async (tags) => {
     const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
@@ -704,6 +727,14 @@ async function touchPass(page, context, theme) {
 
 /** Waits until `ms` after `t0` (Date.now() when the page finished loading). */
 const until = (page, t0, ms) => page.waitForTimeout(Math.max(0, ms - (Date.now() - t0)));
+/**
+ * Waits until the sign-in gate hands over to App (#main attached) and returns that moment. The intro and
+ * the opening mount with App, after the sign-in and the fund's first snapshot, so their times run from here.
+ */
+async function appMounted(page) {
+  await page.locator('#main').waitFor({ state: 'attached', timeout: 10000 });
+  return Date.now();
+}
 const curtainUp = (page) => page.evaluate(() => Boolean(document.querySelector('[data-intro]')));
 const pageInert = (page) =>
   page.evaluate(() => ['#main', 'header'].map((s) => Boolean(document.querySelector(s)?.inert)));
@@ -764,7 +795,7 @@ async function introPass(browser, theme) {
   {
     const { context, page } = await freshPage(browser, theme, viewport, { intro: true });
     await page.goto(url, { waitUntil: 'load' });
-    const t0 = Date.now();
+    const t0 = await appMounted(page);
     await until(page, t0, 200);
     const up = await curtainUp(page);
     const inert = await pageInert(page);
@@ -792,6 +823,7 @@ async function introPass(browser, theme) {
     console.log(`  intro ${theme}: wheel after the intro scrolls the page to ${scrolled}`);
     if (scrolled <= 0) fail(`intro ${theme}: page does not scroll after the intro`);
     await page.reload({ waitUntil: 'load' });
+    await appMounted(page);
     await page.waitForTimeout(200);
     if (await curtainUp(page)) fail(`intro ${theme}: curtain shown again in the same session`);
     await context.close();
@@ -801,7 +833,7 @@ async function introPass(browser, theme) {
   {
     const { context, page } = await freshPage(browser, theme, viewport, { intro: true });
     await page.goto(url, { waitUntil: 'load' });
-    const t0 = Date.now();
+    const t0 = await appMounted(page);
     await until(page, t0, 300);
     const before = await curtainUp(page);
     const pressed = Date.now();
@@ -821,7 +853,7 @@ async function introPass(browser, theme) {
   for (const how of ['click', 'tap']) {
     const { context, page } = await freshPage(browser, theme, viewport, { intro: true, hasTouch: how === 'tap' });
     await page.goto(url, { waitUntil: 'load' });
-    const t0 = Date.now();
+    const t0 = await appMounted(page);
     const target = await page.locator('header button:visible', { hasText: 'New goal' }).boundingBox();
     const x = target.x + target.width / 2;
     const y = target.y + target.height / 2;
@@ -843,7 +875,7 @@ async function introPass(browser, theme) {
   {
     const { context, page } = await freshPage(browser, theme, viewport);
     await page.goto(url, { waitUntil: 'load' });
-    const t0 = Date.now();
+    const t0 = await appMounted(page);
     const curtain = await curtainUp(page);
     await until(page, t0, 2500);
     await page.screenshot({ path: path.join(outDir, `opening-2500-${theme}.png`) });
@@ -2477,9 +2509,389 @@ async function backupPass(browser, theme) {
   await context.close();
 }
 
+// ---- The shared fund: the sign-in gate, the sharing panel, the member's limits, the offline bar, live sync ----
+
+const MEMBER_EMAIL = 'member@example.com';
+const SIGNED_OUT = 'Sign in to see the same fund on every device.';
+const NO_ACCESS = 'This Google account has no access to a fund. Ask the owner to invite you.';
+const OFFLINE = 'Offline. Changes are paused until you reconnect.';
+const INVITED = `${MEMBER_EMAIL} is invited. They sign in with this Google account to join.`;
+/** The access sentence for the default switches, then with Vaults on (src/lib/access.ts accessSentence). */
+const ACCESS_DEFAULT = `${MEMBER_EMAIL} can add money to goals and change goals. ${MEMBER_EMAIL} cannot change vault seals, change savings rules or restore backups.`;
+const ACCESS_VAULTS = `${MEMBER_EMAIL} can add money to goals, change goals and change vault seals. ${MEMBER_EMAIL} cannot change savings rules or restore backups.`;
+/** The smallest quick-fund the cards offer (QUICK_FUND_CENTS). */
+const QUICK_LEICA = /^\+\s*Rs\s*10,000 to Leica Q3/;
+
+/** The live region's text: the store's announce() (Announcer, the page's first status region). */
+const announced = async (page) => norm((await page.locator('[role="status"]').first().textContent()) ?? '');
+
+/** The focused element's accessible name: aria-label, then aria-labelledby, then its label, then its text. Switches read "switch Vaults". */
+const stopName = (page) =>
+  page.evaluate(() => {
+    const e = document.activeElement;
+    if (!e || e === document.body) return '(body)';
+    const by = e.getAttribute('aria-labelledby');
+    const name = e.getAttribute('aria-label') || (by && document.getElementById(by)?.textContent) || e.labels?.[0]?.textContent || e.textContent || '';
+    return `${e.getAttribute('role') === 'switch' ? 'switch ' : ''}${name.replace(/\s+/g, ' ').trim()}`;
+  });
+
+/** Money figures in the page's text, sr-only copies included: "Rs 480,000" and the like. */
+const figuresIn = (page) => page.evaluate(() => document.body.textContent.match(/Rs\s?\d[\d,]*/g) ?? []);
+
+/** Presses `key` (Tab by default) `count` times from the focused element and returns each stop's name. */
+async function walk(page, count, key = 'Tab') {
+  const stops = [];
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press(key);
+    stops.push(await stopName(page));
+  }
+  return stops;
+}
+
+/** Opens the panel from the account button. */
+async function openFundPanel(page, name = 'Sharing and activity') {
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog').waitFor({ timeout: 3000 });
+  await page.waitForTimeout(700);
+}
+
+/** The owner invites member@example.com with the default switches through the panel, then closes it. */
+async function inviteMember(page) {
+  await openFundPanel(page);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Email of the person to invite').fill(MEMBER_EMAIL);
+  await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
+  const ok = await dialog
+    .getByRole('switch')
+    .nth(4)
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!ok) fail(`invite: the switches never showed after inviting ${MEMBER_EMAIL}`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(700);
+}
+
+/**
+ * The sign-in gate, signed out (`?as=none`): the copy and the button, no figures, the first Tab, axe,
+ * and reflow at 320 px.
+ */
+async function gatePass(browser, theme) {
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 }, { as: 'none' });
+  const copy = await page.getByText(SIGNED_OUT, { exact: true }).isVisible();
+  const button = await page.getByRole('button', { name: 'Sign in with Google', exact: true }).isVisible();
+  const figures = await figuresIn(page);
+  console.log(`  gate ${theme}: signed-out copy ${copy}, sign-in button ${button}, ${figures.length} figure(s)`);
+  if (!copy) fail(`gate ${theme}: the signed-out copy "${SIGNED_OUT}" is not shown`);
+  if (!button) fail(`gate ${theme}: no "Sign in with Google" button`);
+  if (figures.length) fail(`gate ${theme}: the signed-out screen shows figures (${figures.join(', ')})`);
+  await page.screenshot({ path: path.join(outDir, `gate-1440-${theme}.png`) });
+  await runAxe(page, `${theme} 1440 gate signed out`);
+  // The gate has one control and no repeated blocks, so it may carry no skip link (WCAG 2.4.1).
+  await page.keyboard.press('Tab');
+  let first = await stopName(page);
+  const skip = first === 'Skip to content';
+  if (skip) {
+    await page.keyboard.press('Tab');
+    first = await stopName(page);
+  }
+  console.log(`  gate ${theme}: first Tab ${skip ? 'after the skip link ' : '(no skip link) '}focuses "${first}"`);
+  if (first !== 'Sign in with Google') fail(`gate ${theme}: the first Tab after the skip link focused "${first}"`);
+  await context.close();
+
+  const narrow = await loadPage(browser, theme, { width: 320, height: 640 }, { as: 'none' });
+  await narrow.page.screenshot({ path: path.join(outDir, `gate-320-${theme}.png`), fullPage: true });
+  await checkReflow(narrow.page, `${theme} 320px gate`);
+  await narrow.context.close();
+}
+
+/** The dialog's own horizontal overflow, and its scroller's: the panel reflows inside 320 px. */
+async function checkPanelReflow(page, label) {
+  await checkReflow(page, label);
+  const boxes = await page.evaluate(() =>
+    [document.querySelector('[role="dialog"]'), document.querySelector('[role="dialog"] [data-lenis-prevent]')].map((el) => ({
+      scroll: el?.scrollWidth ?? -1,
+      client: el?.clientWidth ?? -1,
+    })),
+  );
+  const ok = boxes.every((b) => b.client > 0 && b.scroll <= b.client);
+  console.log(`  reflow ${label} panel: ${boxes.map((b) => `${b.scroll}/${b.client}`).join(', ')} ${ok ? 'ok' : 'OVERFLOW'}`);
+  if (!ok) fail(`panel overflow at ${label}`);
+}
+
+/**
+ * The owner's sharing panel, by keyboard: open it, walk it, invite member@example.com, flip Vaults and
+ * read the new sentence, walk again, and Esc back to the account button. Axe on both states; reflow at 320 px.
+ */
+async function sharingPass(browser, theme) {
+  const row = (ok, msg) => {
+    console.log(`  sharing ${theme}: ${msg} ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) fail(`sharing ${theme}: ${msg}`);
+  };
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 });
+  const dialog = page.getByRole('dialog');
+  await tabTo(page, /^Sharing and activity$/, 'the account button');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(900);
+  const opened = await stopName(page);
+  row((await dialog.isVisible()) && opened === 'Close', `Enter on the account button opens the panel with focus on "${opened}"`);
+  await page.screenshot({ path: path.join(outDir, `sharing-1440-${theme}-invite.png`) });
+  await runAxe(page, `${theme} 1440 sharing panel, invite form`);
+
+  // The walk before an invite: Close, the email field, Invite, Sign out, then back to Close. Shift+Tab wraps the other way.
+  const before = await walk(page, 4);
+  row(
+    before.join('|') === 'Email of the person to invite|Invite|Sign out|Close',
+    `Tab walks the invite form and wraps (${before.join(', ')})`,
+  );
+  const back = await walk(page, 1, 'Shift+Tab');
+  row(back[0] === 'Sign out', `Shift+Tab from Close wraps to "${back[0]}"`);
+
+  // Invite by keyboard: Tab from Sign out past Close to the field, type the address and press Enter.
+  // Focus moves to the first switch once the invite's snapshot lands.
+  const toField = await walk(page, 2);
+  if (toField[1] !== 'Email of the person to invite') fail(`sharing ${theme}: Tab from Sign out reached ${toField.join(', ')}`);
+  await page.keyboard.type(MEMBER_EMAIL);
+  await page.keyboard.press('Enter');
+  const switches = dialog.getByRole('switch');
+  await switches.nth(4).waitFor({ timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  const focused = await stopName(page);
+  const said = await announced(page);
+  const status = norm((await dialog.getByText(/is invited\./).textContent().catch(() => '')) ?? '');
+  row(
+    (await switches.count()) === 5 && focused === 'switch Deposits' && status === INVITED && said === INVITED,
+    `Enter invites; 5 switches, focus on "${focused}", status "${status}", announced "${said}"`,
+  );
+  const sentence = () => dialog.locator('[data-access-sentence]').textContent().then((t) => norm(t ?? ''));
+  const s0 = await sentence();
+  row(s0 === ACCESS_DEFAULT, `the default switches read "${s0}"`);
+  await page.screenshot({ path: path.join(outDir, `sharing-1440-${theme}-switches.png`) });
+  await runAxe(page, `${theme} 1440 sharing panel, switches`);
+
+  // Flip Vaults with Space: the switch, the sentence and the announcement change at once, and stay once the write lands.
+  const toVaults = await walk(page, 2);
+  const vaults = dialog.getByRole('switch', { name: 'Vaults' });
+  const offBefore = await vaults.getAttribute('aria-checked');
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(400);
+  const s1 = await sentence();
+  const flipSaid = await announced(page);
+  row(
+    toVaults.join('|') === 'switch Goals|switch Vaults' && offBefore === 'false' && (await vaults.getAttribute('aria-checked')) === 'true',
+    `Space on the Vaults switch turns it on (${toVaults.join(', ')})`,
+  );
+  row(s1 === ACCESS_VAULTS && flipSaid === ACCESS_VAULTS, `the sentence changes to "${s1}" and is announced`);
+  await page.waitForTimeout(1500);
+  const landed = await sentence();
+  const toasts = await page.locator('.pointer-events-auto').allTextContents();
+  row(landed === ACCESS_VAULTS && (await vaults.getAttribute('aria-checked')) === 'true' && toasts.length === 0, `the flip lands: the sentence stays, ${toasts.length} toast(s) ${toasts.join(' ')}`);
+
+  // The walk with a person: Close, five switches, Cancel invite, Sign out, then back to Close.
+  await dialog.getByRole('button', { name: 'Close' }).focus();
+  const after = await walk(page, 8);
+  row(
+    after.join('|') ===
+      'switch Deposits|switch Goals|switch Vaults|switch Savings rules|switch Backups|Cancel invite|Sign out|Close',
+    `Tab walks the switches and wraps (${after.join(', ')})`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(900);
+  const returned = await activeName(page);
+  row((await dialog.count()) === 0 && returned === 'Sharing and activity', `Esc closes the panel and returns focus to "${returned}"`);
+  await context.close();
+
+  // 320 px: the bottom sheet reflows with the invite form and with the switches.
+  const narrow = await loadPage(browser, theme, { width: 320, height: 640 });
+  await openFundPanel(narrow.page);
+  await narrow.page.screenshot({ path: path.join(outDir, `sharing-320-${theme}-invite.png`) });
+  await checkPanelReflow(narrow.page, `${theme} 320px invite form`);
+  const sheet = narrow.page.getByRole('dialog');
+  await sheet.getByLabel('Email of the person to invite').fill(MEMBER_EMAIL);
+  await sheet.getByRole('button', { name: 'Invite', exact: true }).click();
+  await sheet.getByRole('switch').nth(4).waitFor({ timeout: 5000 }).catch(() => fail(`sharing ${theme}: no switches at 320 px after the invite`));
+  await narrow.page.waitForTimeout(600);
+  await narrow.page.screenshot({ path: path.join(outDir, `sharing-320-${theme}-switches.png`) });
+  await checkPanelReflow(narrow.page, `${theme} 320px switches`);
+  await narrow.context.close();
+}
+
+/**
+ * The member after the owner's invite (`?as=member`), with the default switches: the Vaults note shows
+ * and the seal buttons are disabled, a quick-fund lands, and Activity holds the owner's invite.
+ */
+async function memberPass(browser, theme) {
+  const row = (ok, msg) => {
+    console.log(`  member ${theme}: ${msg} ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) fail(`member ${theme}: ${msg}`);
+  };
+  const owner = await loadPage(browser, theme, { width: 1440, height: 900 });
+  await inviteMember(owner.page);
+  await owner.context.close();
+
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 }, { as: 'member', wipe: false });
+  const vaults = page.locator('#vaults');
+  const note = await vaults.getByText('The owner has turned off vault changes.', { exact: true }).isVisible();
+  const seals = vaults.getByRole('button', { name: /^Seal vault/ });
+  const sealCount = await seals.count();
+  const disabled = await Promise.all((await seals.all()).map((b) => b.isDisabled()));
+  row(note, 'the Vaults note "The owner has turned off vault changes." shows');
+  row(sealCount === 3 && disabled.every(Boolean), `${disabled.filter(Boolean).length} of ${sealCount} seal buttons are disabled`);
+  await page.screenshot({ path: path.join(outDir, `member-1440-${theme}.png`) });
+  await runAxe(page, `${theme} 1440 member`);
+
+  const before = await safeToSpend(page);
+  await page.getByRole('button', { name: QUICK_LEICA }).click();
+  await page.waitForTimeout(400);
+  const after = await safeToSpend(page);
+  const said = await announced(page);
+  await page.waitForTimeout(1500);
+  const landed = await safeToSpend(page);
+  const toasts = await page.locator('.pointer-events-auto').allTextContents();
+  row(
+    before === 'Rs 480,000' && after === 'Rs 470,000' && landed === after && /^Added Rs 10,000 to Leica Q3\. New ETA \d/.test(said),
+    `quick-fund ${before} -> ${after}, ${landed} once it lands, announced "${said}"`,
+  );
+  row(!toasts.some((t) => /^Not /.test(norm(t))), `no refusal toast (${toasts.map(norm).join(' | ') || 'none'})`);
+
+  await openFundPanel(page, 'Activity');
+  const dialog = page.getByRole('dialog');
+  const title = norm((await dialog.locator('h2').textContent()) ?? '');
+  const lines = (await dialog.locator('li').allTextContents()).map(norm);
+  const invite = lines.find((l) => l.startsWith(`Owner invited ${MEMBER_EMAIL}.`));
+  const own = lines.find((l) => l.startsWith('You added Rs 10,000 to Leica Q3.'));
+  row(title === 'Activity' && Boolean(invite) && Boolean(own), `the "${title}" panel lists "${invite}" and "${own}"`);
+  await page.screenshot({ path: path.join(outDir, `member-1440-${theme}-activity.png`) });
+  await runAxe(page, `${theme} 1440 member activity`);
+  await context.close();
+}
+
+/** Offline: the bar shows and announces, quick-fund is disabled and moves nothing; online again, the bar goes. */
+async function offlinePass(browser, theme) {
+  const row = (ok, msg) => {
+    console.log(`  offline ${theme}: ${msg} ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) fail(`offline ${theme}: ${msg}`);
+  };
+  // Chromium logs each request Firestore tries while offline. Those errors are the offline emulation's own.
+  let dropped = 0;
+  const expected = (text) => {
+    const offline = /net::ERR_INTERNET_DISCONNECTED/.test(text);
+    if (offline) dropped++;
+    return offline;
+  };
+  const { context, page } = await loadPage(browser, theme, { width: 1440, height: 900 }, { expected });
+  const bar = page.locator('p', { hasText: OFFLINE });
+  const quick = page.getByRole('button', { name: QUICK_LEICA });
+  const before = await safeToSpend(page);
+  await context.setOffline(true);
+  const shown = await bar.waitFor({ timeout: 3000 }).then(() => true, () => false);
+  await page.waitForTimeout(300);
+  const said = await announced(page);
+  const disabled = await quick.getAttribute('aria-disabled');
+  row(shown && said === OFFLINE, `the bar reads "${shown ? OFFLINE : ''}" and the live region "${said}"`);
+  // aria-disabled keeps the button focusable; Enter on it moves nothing.
+  await quick.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const after = await safeToSpend(page);
+  row(disabled === 'true' && after === before, `quick-fund is aria-disabled (${disabled}) and Enter on it moves nothing (${before} -> ${after})`);
+  await page.screenshot({ path: path.join(outDir, `offline-1440-${theme}.png`) });
+  await runAxe(page, `${theme} 1440 offline`);
+
+  const started = Date.now();
+  await context.setOffline(false);
+  const gone = await bar.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false);
+  const ms = Date.now() - started;
+  row(gone && (await quick.getAttribute('aria-disabled')) === null, `online again, the bar goes after ${ms} ms and quick-fund is enabled`);
+  console.log(`  offline ${theme}: ${dropped} request error(s) logged by Chromium while offline (net::ERR_INTERNET_DISCONNECTED)`);
+  await context.close();
+}
+
+/**
+ * Owner and member side by side: the owner's deposit shows on the member's Safe to spend within 2000 ms.
+ * The owner then removes the member, and the member's page shows the no-access copy with no figures and
+ * no console error (Review Focus 3). The member's page records every request from load to removal (P10).
+ */
+async function syncPass(browser, theme) {
+  const row = (ok, msg) => {
+    console.log(`  sync ${theme}: ${msg} ${ok ? 'ok' : 'FAIL'}`);
+    if (!ok) fail(`sync ${theme}: ${msg}`);
+  };
+  const owner = await loadPage(browser, theme, { width: 1440, height: 900 });
+  await inviteMember(owner.page);
+
+  const member = await freshPage(browser, theme, { width: 1440, height: 900 }, { as: 'member', wipe: false });
+  const hosts = new Map();
+  member.page.on('request', (req) => {
+    const u = req.url();
+    if (u.startsWith('data:') || u.startsWith('blob:')) return;
+    const host = new URL(u).host;
+    hosts.set(host, (hosts.get(host) ?? 0) + 1);
+  });
+  await member.page.goto(urlAs('member'), { waitUntil: 'load' });
+  await member.page.evaluate(() => document.fonts.ready);
+  await member.page.waitForTimeout(SETTLE_MS);
+
+  const before = await safeToSpend(member.page);
+  const started = Date.now();
+  await owner.page.getByRole('button', { name: QUICK_LEICA }).click();
+  const seen = await member.page
+    .waitForFunction(
+      () => {
+        const label = [...document.querySelectorAll('header span')].find((s) => s.textContent.trim() === 'Safe to spend');
+        return label?.parentElement.querySelector('.sr-only')?.textContent.replace(/\u00a0/g, ' ').trim() === 'Rs 470,000';
+      },
+      null,
+      { timeout: 2000 },
+    )
+    .then(() => true, () => false);
+  const ms = Date.now() - started;
+  const after = await safeToSpend(member.page);
+  row(before === 'Rs 480,000' && seen, `the owner's Rs 10,000 deposit shows on the member's Safe to spend in ${ms} ms (${before} -> ${after})`);
+
+  // The owner removes the member: Remove, then Click again to remove.
+  await openFundPanel(owner.page);
+  const remove = owner.page.getByRole('dialog').getByRole('button', { name: 'Remove Member', exact: true });
+  await remove.click();
+  await owner.page.getByRole('dialog').getByRole('button', { name: 'Click again to remove', exact: true }).click();
+  const removedAt = Date.now();
+  const lost = await member.page
+    .getByText(NO_ACCESS, { exact: true })
+    .waitFor({ timeout: 5000 })
+    .then(() => true, () => false);
+  const lostMs = Date.now() - removedAt;
+  await member.page.waitForTimeout(1000);
+  const figures = await figuresIn(member.page);
+  row(lost, `the member's page shows the no-access copy ${lostMs} ms after the removal`);
+  row(figures.length === 0, `the no-access screen shows ${figures.length} figure(s)${figures.length ? ` (${figures.slice(0, 5).join(', ')})` : ''}`);
+  row(member.errors.length === 0, `the member's page logged ${member.errors.length} console error(s)`);
+  await member.page.screenshot({ path: path.join(outDir, `sync-1440-${theme}-no-access.png`) });
+  await runAxe(member.page, `${theme} 1440 no access`);
+
+  const list = [...hosts].map(([host, n]) => `${host} x${n}`).join(', ');
+  console.log(`  sync ${theme}: member requests from load to removal: ${list}`);
+  const allowed = [new URL(url).host, ...EMULATOR_HOSTS];
+  const elsewhere = [...hosts.keys()].filter((h) => !allowed.includes(h));
+  if (elsewhere.length) fail(`sync ${theme}: the member's page reached ${elsewhere.join(', ')}`);
+  await member.context.close();
+  await owner.context.close();
+}
+
+/** The five shared fund groups, in one theme. */
+async function sharedFundPasses(browser, theme) {
+  await gatePass(browser, theme);
+  await sharingPass(browser, theme);
+  await memberPass(browser, theme);
+  await offlinePass(browser, theme);
+  await syncPass(browser, theme);
+}
+
 // SHOOT_QUICK=1 runs the CI group: axe and the first Tab at 1440, axe at 390, reflow at 320, the keyboard
-// walkthrough, network silence, backup and restore, and the idle interval count, in both themes.
+// walkthrough, network silence, backup and restore, the idle interval count, the sign-in gate and live sync
+// between the owner and the member, in both themes.
 const QUICK = process.env.SHOOT_QUICK === '1';
+// SHOOT_SHARED=1 runs only the shared fund groups: gate, sharing panel, member, offline and sync.
+const SHARED_ONLY = process.env.SHOOT_SHARED === '1';
 // SHOOT_FINAL=1 runs only the Task 9 groups, for quick iteration.
 const FINAL_ONLY = process.env.SHOOT_FINAL === '1';
 // SHOOT_T11=1 runs only the Task 11 groups.
@@ -2510,6 +2922,13 @@ try {
       await networkSilencePass(browser, theme);
       await backupPass(browser, theme);
       await idlePass(browser, theme);
+      await gatePass(browser, theme);
+      await syncPass(browser, theme);
+      continue;
+    }
+
+    if (SHARED_ONLY) {
+      await sharedFundPasses(browser, theme);
       continue;
     }
 
@@ -2570,7 +2989,10 @@ try {
       await pacingPass(browser, theme);
     }
     await rulesPass(browser, theme);
-    if (!T11_ONLY && !T12_ONLY) await idlePass(browser, theme);
+    if (!T11_ONLY && !T12_ONLY) {
+      await sharedFundPasses(browser, theme);
+      await idlePass(browser, theme);
+    }
   }
   console.log('contrast table against src/index.css');
   if (checkContrast()) fail('contrast: a pair is under its required ratio');
@@ -2578,5 +3000,6 @@ try {
   await browser.close();
 }
 
+console.log(`axe runs: ${axeRuns}`);
 console.log(failures ? `${failures} failure(s)` : 'all checks passed');
 process.exit(failures ? 1 : 0);

@@ -180,8 +180,12 @@ way to stop moving content, and 2.3.3 covers motion from interaction.
 **Rule.** With nothing changing, the only app work is the 1 second interest
 tick. Firestore's connection keeps its own timers. Task 9 of
 [the shared fund plan](superpowers/plans/2026-12-18-shared-fund.md)
-measures them, and this file records the count. The tick stops while live
-figures are paused and while the tab is hidden. A per-second
+measured them against the emulators on 19 Dec 2026. With live figures paused,
+Firebase Auth and Firestore add 0 interval fires and 0 frame callbacks in 3 s,
+so the idle check allows 0 for them and any fire fails. Every 45 s Firestore
+sets two 45 s `setTimeout` timers and one 0 ms timer, which the idle check
+does not count. The tick stops while live figures are paused and while the
+tab is hidden. A per-second
 figure writes to its own text node and never re-renders React. An observer is
 created once per element and reacts only to a real change.
 
@@ -202,7 +206,8 @@ removes ScrollTrigger's empty frame loop.
 **Check.** Pause live figures and leave the page for 3 seconds with the
 Performance panel recording. No timer or observer callback runs. `shoot.mjs`
 counts interval fires in 3 s: 0 while paused, 3 of the 1 s tick while running.
-It also counts frame callbacks in 3 s: 0 while paused, after a 3 s settle.
+It also counts frame callbacks in 3 s: 0 while paused, after a 3 s settle. It
+runs against the emulators, so Firebase's own timers are in the count.
 
 ### P7. Every action is reachable, announced and reversible
 
@@ -292,8 +297,18 @@ one project the owner controls.
 
 **Check.** Load the production build with the Network panel open, then use every
 section. After the first load, every request goes to a host in the list.
-`shoot.mjs` can assert the same by recording requests after load. Tests send
-requests only to the local emulators.
+Tests send requests only to the local emulators. `shoot.mjs` runs against
+them and fails any request after load to a host other than `127.0.0.1:8080`
+(Firestore) and `127.0.0.1:9099` (Auth). Measured on 19 Dec 2026:
+
+- The network check (a quick-fund, the drawer, a scroll to the footer) sends
+  11 requests after load per theme, all to `127.0.0.1:8080`.
+- A member's page, from load through sign-in, joining, a deposit by the
+  owner and removal, reaches `localhost:4174` (the preview's static files)
+  20 times, `127.0.0.1:9099` 3 or 4 times (the sign-in, 4 when it creates the
+  test account) and `127.0.0.1:8080` 14 or 15 times, and no other host.
+- Outside the page, firebase-tools tries `firebase-public.firebaseio.com`
+  when the emulators start. That is test tooling; the app never calls it.
 
 ### P11. Every claim is measured and gated
 
