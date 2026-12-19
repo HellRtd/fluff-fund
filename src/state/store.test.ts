@@ -7,7 +7,7 @@ import { withBudgetInLimit } from '../lib/router';
 import { formatMoney } from '../lib/money';
 import { createSeedState } from '../lib/seed';
 import type { AppState } from '../lib/types';
-import type { ChangeMeta, FundWriter, WriteResult } from './fundWriter';
+import { nullWriter, type ChangeMeta, type FundWriter, type WriteResult } from './fundWriter';
 import { createAppStore } from './store';
 import { today } from './clock';
 import { modelFor } from './model';
@@ -299,6 +299,22 @@ describe('the store writes through the FundWriter', () => {
     store.subscribe(listener);
     store.getState().receive(structuredClone(store.getState().serverData), 'sam-uid');
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  test('after a reset with no writer, the same snapshot again brings back the server copy', async () => {
+    const store = createAppStore(seed(), recorder().writer);
+    const s = () => store.getState();
+    const server = { ...seed(), autoSweep: true, primaryGoalId: 'tokyo' };
+    s().receive(server, 'owner-uid', 'change-1');
+    expect(s().data).toBe(server);
+    // The gate closed after App threw: the null writer is in place, and Reset demo data resets only this window.
+    s().setWriter(nullWriter);
+    s().resetDemo();
+    await vi.runAllTimersAsync();
+    expect(s().data.autoSweep).toBe(false);
+    s().receive(structuredClone(server), 'owner-uid', 'change-1');
+    expect(s().data).toEqual(server);
+    expect(s().serverData).toEqual(server);
   });
 
   test("receive of this window's own change keeps the data object, so the model is not computed again", () => {

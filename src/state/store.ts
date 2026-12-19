@@ -657,13 +657,17 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       },
 
       receive(state, changedBy, changeId = null) {
-        const changed = diffDocs(get().serverData, state).length > 0;
+        const { data: shown, serverData } = get();
+        const changed = diffDocs(serverData, state).length > 0;
         if (changeId !== null) stamps.add(changeId);
         const arrived = changeId !== null && changeId === owed;
+        // With no write out, data that left the server copy follows it again, though the snapshot is
+        // unchanged: a Reset demo data under the null writer changed this window only.
+        const strayed = inFlight === 0 && owed === null && shown !== serverData && diffDocs(shown, serverData).length > 0;
         // A snapshot can differ from the last only in the fund's change stamp; then nothing updates (P3).
-        if (!changed && !arrived) return;
+        if (!changed && !arrived && !strayed) return;
         if (changed) lastChangedBy = changedBy;
-        const latest = changed ? state : get().serverData;
+        const latest = changed ? state : serverData;
         behind = true;
         if (arrived) {
           owed = null;
