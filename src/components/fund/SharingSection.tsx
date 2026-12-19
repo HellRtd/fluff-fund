@@ -204,6 +204,8 @@ function PersonControls({ shared, onRemoved }: { shared: Shared; onRemoved(): vo
     const next = { ...shown, [area]: !shown[area] };
     const mine = ++flips.current;
     setPending({ switches: next, landed: false });
+    // The store's one live region reads the new access back (P7).
+    appStore.getState().announce(accessSentence(shared.name, next));
     const ok = await setPersonSwitches(shared.target, next);
     // A later flip owns the pending switches.
     if (mine !== flips.current) return;
@@ -233,7 +235,7 @@ function PersonControls({ shared, onRemoved }: { shared: Shared; onRemoved(): vo
           </li>
         ))}
       </ul>
-      <p aria-live="polite" className="m-0 mt-2 rounded-[12px] bg-plate px-4 py-3.5 text-sm leading-[1.5] text-ink shadow-[var(--plate-shadow)]">
+      <p data-access-sentence className="m-0 mt-2 rounded-[12px] bg-plate px-4 py-3.5 text-sm leading-[1.5] text-ink shadow-[var(--plate-shadow)]">
         {accessSentence(shared.name, shown)}
       </p>
       <RemoveButton shared={shared} onRemoved={onRemoved} />

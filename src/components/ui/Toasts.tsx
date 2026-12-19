@@ -44,8 +44,10 @@ export function Toasts() {
     return () => clearTimeout(t);
   }, [id, sticky, dismiss]);
 
+  // z-70 sits above the dialogs and their scrims (z-60), so a toast from the open panel or drawer
+  // stays visible and sharp; the skip link (z-90), the grain (z-100) and the intro (z-200) stay above.
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 lg:bottom-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] flex justify-center px-4 lg:bottom-6">
       <AnimatePresence mode="wait">
         {toast && (
           <motion.div

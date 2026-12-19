@@ -82,7 +82,7 @@ const button = (label: string) =>
   [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label);
 const switches = () => [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
 const labelOf = (el: Element, attr: 'aria-labelledby' | 'aria-describedby') => document.getElementById(el.getAttribute(attr)!)?.textContent;
-const sentence = () => container.querySelector('[aria-live="polite"]')?.textContent;
+const sentence = () => container.querySelector('[data-access-sentence]')?.textContent;
 const click = (el: Element | undefined) =>
   act(() => {
     (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -167,15 +167,19 @@ describe('the sharing panel', () => {
     expect(sentence()).toBe('Sam can add money to goals and change goals. Sam cannot change vault seals, change savings rules or restore backups.');
   });
 
-  test('flipping Vaults calls setPersonSwitches and updates the sentence', async () => {
+  test('flipping Vaults calls setPersonSwitches, updates the sentence and announces it', async () => {
     render(OWNER);
     open();
+    const said = appStore.getState().ui.announcementId;
     click(switches()[2]);
     expect(setPersonSwitches).toHaveBeenCalledWith({ uid: 'sam-uid' }, { ...DEFAULT_SWITCHES, vaults: true });
     expect(switches()[2]!.getAttribute('aria-checked')).toBe('true');
-    expect(sentence()).toBe(
-      'Sam can add money to goals, change goals and change vault seals. Sam cannot change savings rules or restore backups.',
-    );
+    const vaultsOn = 'Sam can add money to goals, change goals and change vault seals. Sam cannot change savings rules or restore backups.';
+    expect(sentence()).toBe(vaultsOn);
+    // The store's one live region speaks the sentence (P7); the panel holds no live region of its own.
+    expect(appStore.getState().ui.announcement).toBe(vaultsOn);
+    expect(appStore.getState().ui.announcementId).toBe(said + 1);
+    expect(dialog()!.querySelector('[aria-live]')).toBeNull();
     await settle();
     // The server's copy then carries the change.
     feed({ people: { ...joined, members: [{ ...sam, switches: { ...DEFAULT_SWITCHES, vaults: true } }] } });
