@@ -1,11 +1,12 @@
 import { motion } from 'framer-motion';
 import { useId, useMemo } from 'react';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatCompact, formatMoney } from '../../lib/money';
 import { monthPacing, type MonthPacing } from '../../lib/pacing';
 import { springs } from '../../motion/springs';
 import { useApp, useModel } from '../../state/store';
 import { useToday } from '../../state/clock';
+import { BLOCKED } from '../ui/blocked';
 import { Card } from '../ui/Card';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
@@ -126,17 +127,18 @@ export function PacingCard() {
               role="switch"
               aria-checked={on}
               aria-describedby={`${uid}-desc`}
-              disabled={!primary || !can}
-              onClick={() => setAutoSweep(!data.autoSweep)}
-              className={`flex min-h-11 w-full items-center justify-between gap-4 rounded-full text-left text-sm text-ink disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
+              aria-disabled={!can || undefined}
+              disabled={can && !primary}
+              onClick={can ? () => setAutoSweep(!data.autoSweep) : () => announceBlocked('goals')}
+              className={`group/sweep flex min-h-11 w-full items-center justify-between gap-4 rounded-full text-left text-sm text-ink ${BLOCKED} ${FOCUS}`}
             >
               Auto-sweep unspent buffer
               <span
                 aria-hidden="true"
-                className={`relative h-6 w-11 flex-none rounded-full border transition-colors ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
+                className={`relative h-6 w-11 flex-none rounded-full border transition-colors group-aria-disabled/sweep:border-fg/15 group-aria-disabled/sweep:bg-transparent ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
               >
                 <motion.span
-                  className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? 'bg-on-accent' : 'bg-muted'}`}
+                  className={`absolute top-[3px] left-[3px] size-4 rounded-full group-aria-disabled/sweep:bg-muted ${on ? 'bg-on-accent' : 'bg-muted'}`}
                   animate={{ x: on ? 20 : 0 }}
                   transition={springs.snappy}
                 />

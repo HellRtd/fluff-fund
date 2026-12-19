@@ -26,17 +26,23 @@ afterEach(() => {
 
 const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
 
-test('a member without Backups sees the note, and Reset and Restore are disabled', () => {
+test('a member without Backups sees the note, and Reset and Restore are blocked and say why', () => {
   act(() => appStore.getState().setSession({ role: 'member', switches: DEFAULT_SWITCHES, online: true }));
   expect(container.textContent).toContain('The owner has turned off backup restores.');
-  expect(button('Reset demo data').disabled).toBe(true);
-  expect(button('Restore backup').disabled).toBe(true);
-  expect(button('Download backup').disabled).toBe(false);
+  for (const label of ['Reset demo data', 'Restore backup']) {
+    expect(button(label).disabled, label).toBe(false);
+    expect(button(label).getAttribute('aria-disabled'), label).toBe('true');
+    act(() => appStore.getState().announce(''));
+    act(() => button(label).dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(appStore.getState().ui.announcement, label).toBe('The owner has turned off backup restores.');
+  }
+  expect(button('Reset demo data')).toBeDefined();
+  expect(button('Download backup').getAttribute('aria-disabled')).toBeNull();
 });
 
 test('the owner arms Reset with the two-person label and sees no note', () => {
   expect(container.textContent).not.toContain('The owner has turned off');
-  expect(button('Restore backup').disabled).toBe(false);
+  expect(button('Restore backup').getAttribute('aria-disabled')).toBeNull();
   act(() => button('Reset demo data').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(button('Click again to reset for both of you')).toBeDefined();
 });

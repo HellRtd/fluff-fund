@@ -4,9 +4,10 @@ import { formatMoney } from '../../lib/money';
 import type { NewGoalInput } from '../../lib/types';
 import { parseRupeesToCents, validateNewGoal, type NewGoalErrors } from '../../lib/validation';
 import { useSmoothScroll } from '../../motion/SmoothScroll';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
 import { AreaNote } from '../ui/AreaNote';
+import { BLOCKED_EDGE } from '../ui/blocked';
 import { AllocationSlider } from './AllocationSlider';
 
 const CATEGORIES = ['Equipment', 'Travel', 'Reserve', 'Workspace', 'Studio', 'Home'] as const;
@@ -102,8 +103,9 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!can) return announceBlocked('goals');
     setSubmitted(true);
-    if (full || !can) return;
+    if (full) return;
     const first = FIELD_ORDER.find((k) => all[k]);
     if (first) {
       focusField(first);
@@ -316,9 +318,10 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
         <AreaNote area="goals" />
         <button
           type="submit"
-          disabled={full || !can}
+          aria-disabled={!can || undefined}
+          disabled={can && full}
           aria-describedby={full ? ids.form : undefined}
-          className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent ${BLOCKED_EDGE} ${FOCUS}`}
         >
           Add goal
         </button>

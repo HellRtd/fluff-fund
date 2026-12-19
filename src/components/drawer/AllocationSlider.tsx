@@ -1,7 +1,7 @@
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ALLOCATION_STEP_CENTS } from '../../lib/finance';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { springs } from '../../motion/springs';
 
@@ -149,6 +149,12 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     if (!onThumb) fromPointer(clientX);
   };
 
+  /** A press on a blocked slider moves nothing: focus goes to the thumb and the reason is announced. */
+  const blockedPress = () => {
+    thumb.current?.focus({ preventScroll: true });
+    announceBlocked('goals');
+  };
+
   // preventDefault stops compatibility mouse events (and their focus change); scrolling follows touch-action alone.
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -159,6 +165,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
       pending.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
     }
+    if (!can) return blockedPress();
     beginDrag(e.currentTarget, e.pointerId, e.clientX, onThumb);
   };
 
@@ -169,6 +176,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
       const dy = Math.abs(e.clientY - p.y);
       if (dx > SLOP_PX && dx > dy) {
         pending.current = null;
+        if (!can) return blockedPress();
         beginDrag(e.currentTarget, e.pointerId, e.clientX, false);
       } else if (dy > SLOP_PX) {
         pending.current = null; // a scroll: the sheet keeps it
@@ -183,6 +191,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     if (p && p.id === e.pointerId) {
       pending.current = null;
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) <= SLOP_PX) {
+        if (!can) return blockedPress();
         thumb.current?.focus({ preventScroll: true });
         pushedPast.current = false;
         fromPointer(p.x);
@@ -214,7 +223,10 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     const next = moves[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    if (!can) return;
+    if (!can) {
+      if (!e.repeat) announceBlocked('goals');
+      return;
+    }
     if (value >= limit && next >= limit && ['ArrowRight', 'ArrowUp', 'PageUp', 'End'].includes(e.key)) {
       // A held key scrubbing up to the limit stops there; only a fresh press asks to go higher.
       if (!e.repeat) onPastLimit?.();
@@ -229,7 +241,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
         <span id={labelId} className="text-sm text-ink">
           {label}
         </span>
-        <span aria-hidden="true" className="font-mono text-sm text-ink tnum">
+        <span aria-hidden="true" className={`font-mono text-sm tnum ${can ? 'text-ink' : 'text-muted'}`}>
           {valueText}
         </span>
       </div>
@@ -241,7 +253,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
         onPointerCancel={onPointerCancel}
         // A child's implicit touch capture moves to the track when a drag starts; only the track's own loss ends the drag.
         onLostPointerCapture={(e) => e.target === e.currentTarget && release()}
-        className={`relative h-11 touch-pan-y px-3 select-none ${can ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+        className={`relative h-11 touch-pan-y px-3 select-none ${can ? 'cursor-pointer' : 'cursor-not-allowed'}`}
       >
         <div ref={rail} data-rail className="absolute inset-x-3 top-1/2 h-2 -translate-y-1/2 rounded-full bg-fg/10">
           {limit < maxCents && (
@@ -251,7 +263,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
               style={{ left: `${limitPct}%`, backgroundImage: HATCH }}
             />
           )}
-          <div aria-hidden="true" className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${valuePct}%` }} />
+          <div aria-hidden="true" className={`absolute inset-y-0 left-0 rounded-full ${can ? 'bg-accent' : 'bg-muted'}`} style={{ width: `${valuePct}%` }} />
         </div>
         <div aria-hidden="true" className="absolute inset-x-3 inset-y-0">
           {flashes.map((n, i) => (
@@ -274,7 +286,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
               aria-valuenow={value}
               aria-valuetext={valueText}
               onKeyDown={onKeyDown}
-              className="pointer-events-auto size-6 touch-none rounded-full bg-surface shadow-md ring-2 ring-accent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+              className="pointer-events-auto size-6 touch-none rounded-full bg-surface shadow-md ring-2 ring-accent aria-disabled:ring-fg/15 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
             />
           </motion.div>
         </div>

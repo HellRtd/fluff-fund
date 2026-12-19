@@ -6,10 +6,11 @@ import { formatMoney, type Cents } from '../../lib/money';
 import { bezierPath, formatPercent, maxDiscretionaryCents, pulseCount, routeSplits } from '../../lib/router';
 import type { AppState, GoalModel } from '../../lib/types';
 import { springs } from '../../motion/springs';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
 import { today } from '../../state/clock';
 import { modelFor } from '../../state/model';
+import { BLOCKED } from '../ui/blocked';
 import { Card } from '../ui/Card';
 import { SplitPill, type AdjustKind } from './SplitPill';
 
@@ -220,12 +221,13 @@ export function RoutingCanvas() {
           type="button"
           aria-disabled={!can || budget === startBudget || undefined}
           onClick={() => {
-            if (!can || budget === startBudget) return;
+            if (!can) return announceBlocked('goals');
+            if (budget === startBudget) return;
             onStart('button');
             setBudget(startBudget);
             onRelease();
           }}
-          className="h-11 rounded-full border border-control px-4 text-[13px] font-medium text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:border-fg/15 aria-disabled:text-muted aria-disabled:hover:bg-transparent"
+          className={`h-11 rounded-full border border-control px-4 text-[13px] font-medium text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${BLOCKED}`}
         >
           Restore <span className="font-mono tnum">{formatMoney(startBudget)}</span>
           <span className="sr-only"> discretionary buffer</span>

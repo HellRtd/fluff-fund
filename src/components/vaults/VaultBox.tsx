@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { safeToSpendCents } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import type { Goal, Vault } from '../../lib/types';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
+import { BLOCKED } from '../ui/blocked';
 import { Card } from '../ui/Card';
 import { InterestTicker, useInterestReading } from './InterestTicker';
 import { SlideToRelease } from './SlideToRelease';
@@ -101,9 +102,9 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
             <button
               ref={sealButton}
               type="button"
-              disabled={!can}
-              onClick={seal}
-              className={`h-12 min-w-0 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:bg-transparent ${FOCUS}`}
+              aria-disabled={!can || undefined}
+              onClick={can ? seal : () => announceBlocked('vaults')}
+              className={`h-12 min-w-0 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${BLOCKED} ${FOCUS}`}
             >
               Seal vault<span className="sr-only">: {vault.name}</span>
             </button>

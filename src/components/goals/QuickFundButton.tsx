@@ -4,7 +4,7 @@ import { formatLongDate } from '../../lib/dates';
 import { planDeposit, QUICK_FUND_CENTS } from '../../lib/finance';
 import { formatMoney, type Cents } from '../../lib/money';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 import { today } from '../../state/clock';
 import { modelFor } from '../../state/model';
@@ -24,6 +24,7 @@ export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonP
   const blocked = !can || planDeposit(data, goalId, cents) === null;
 
   const fund = () => {
+    if (!can) return announceBlocked('deposits');
     if (blocked) return;
     const state = appStore.getState();
     const plan = planDeposit(state.data, goalId, cents);

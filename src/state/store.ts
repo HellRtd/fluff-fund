@@ -128,6 +128,9 @@ const MAX_TOASTS = 3;
 export const OFFLINE = 'Offline. Changes are paused until you reconnect.';
 const SERVER_REFUSED = 'Not saved. The server refused the change.';
 
+/** Why `area` cannot change now: the page is offline, or the owner turned its switch off. */
+export const blockedReason = (online: boolean, area: Area): string => (online ? offReason(area) : OFFLINE);
+
 /** The toast for a write that did not land. A member's refusal names the switch that is off. */
 export function notSavedText(reason: 'denied' | 'offline' | 'failed', role: Role, area: ChangeArea): string {
   if (reason === 'offline') return 'Not saved. Check your connection.';
@@ -204,7 +207,7 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
     /** True when the person can change `area` now. Otherwise announces why and returns false. */
     const allowed = (area: Area): boolean => {
       if (get().can(area)) return true;
-      get().announce(get().session.online ? offReason(area) : OFFLINE);
+      get().announce(blockedReason(get().session.online, area));
       return false;
     };
 

@@ -6,10 +6,11 @@ import { formatMoney } from '../../lib/money';
 import { pendingRoundUp, ruleMatches } from '../../lib/rules';
 import type { LedgerItem, SavingsRule } from '../../lib/types';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 import { useToday } from '../../state/clock';
 import { modelFor } from '../../state/model';
+import { BLOCKED, BLOCKED_EDGE } from '../ui/blocked';
 import { Card } from '../ui/Card';
 import { RulesPanel, useChipFlights } from './RulesPanel';
 import { SkipButton } from './SkipButton';
@@ -155,20 +156,29 @@ export function LeakAnalyzer() {
                   {on ? (
                     <button
                       type="button"
-                      disabled={!can}
-                      onClick={() => toggle(item, gain)}
-                      className={`min-h-11 rounded-full bg-growth-soft px-3 text-xs whitespace-nowrap text-growth ${FOCUS}`}
+                      aria-disabled={!can || undefined}
+                      onClick={can ? () => toggle(item, gain) : () => announceBlocked('goals')}
+                      className={`min-h-11 rounded-full bg-growth-soft px-3 text-xs whitespace-nowrap text-growth ${BLOCKED_EDGE} ${FOCUS}`}
                     >
                       {gain !== null ? `${formatDays(gain)} sooner, undo` : 'Redirected, undo'}
                       <span className="sr-only"> redirect of {item.merchant}</span>
                     </button>
-                  ) : !primary || !can ? (
+                  ) : !can ? (
+                    <button
+                      type="button"
+                      aria-disabled="true"
+                      onClick={() => announceBlocked('goals')}
+                      className={`min-h-11 rounded-full border border-fg/12 px-3 text-xs whitespace-nowrap ${BLOCKED} ${FOCUS}`}
+                    >
+                      Redirect
+                    </button>
+                  ) : !primary ? (
                     <button
                       type="button"
                       disabled
                       className="min-h-11 rounded-full border border-fg/12 px-3 text-xs whitespace-nowrap text-muted disabled:cursor-not-allowed"
                     >
-                      {can ? 'Set a Primary Focus first' : 'Redirect'}
+                      Set a Primary Focus first
                     </button>
                   ) : (
                     <button

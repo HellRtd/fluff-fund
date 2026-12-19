@@ -1,8 +1,9 @@
 import { useId } from 'react';
 import { planTrigger } from '../../lib/rules';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatMoney } from '../../lib/money';
 import type { AppState, LedgerItem, SavingsRule } from '../../lib/types';
+import { BLOCKED } from '../ui/blocked';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 
@@ -21,7 +22,6 @@ export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
   const can = useCan('rules');
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
   const planBlocked = planTrigger(data, rule.id, now) === null;
-  const blocked = planBlocked || !can;
   const reason = !primary
     ? 'Set a Primary Focus first.'
     : primary.savedCents >= primary.targetCents
@@ -31,11 +31,12 @@ export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
     <>
       <button
         type="button"
-        disabled={blocked}
+        aria-disabled={!can || undefined}
+        disabled={can && planBlocked}
         aria-describedby={planBlocked ? reasonId : undefined}
-        onClick={(e) => onRun(rule, item, e.currentTarget)}
+        onClick={can ? (e) => onRun(rule, item, e.currentTarget) : () => announceBlocked('rules')}
         // 32 px box, with the hit area padded to 44 px so the target stays tappable.
-        className={`relative h-8 rounded-full border border-control px-3 font-mono text-xs whitespace-nowrap text-ink tnum before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] hover:bg-fg/5 disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
+        className={`relative h-8 rounded-full border border-control px-3 font-mono text-xs whitespace-nowrap text-ink tnum before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] hover:bg-fg/5 ${BLOCKED} ${FOCUS}`}
       >
         + {formatMoney(rule.amountCents)}
         <span className="sr-only">

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { DEFAULT_SWITCHES } from '../../lib/access';
 import { appStore } from '../../state/store';
+import { GoalMenu } from '../goals/GoalMenu';
 import { QuickFundRow } from '../goals/QuickFundButton';
 import { VaultBox } from '../vaults/VaultBox';
 import { AreaNote } from './AreaNote';
@@ -31,6 +32,7 @@ beforeEach(() => {
         <AreaNote area="vaults" />
         <QuickFundRow goalId={goalId} />
         <VaultBox vault={vault} totalCents={vault.freeCashCents} goals={[]} />
+        <GoalMenu goalId={goalId} name="Leica Q3 Camera" />
       </>,
     ),
   );
@@ -44,11 +46,40 @@ afterEach(() => {
 
 const seal = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Seal vault'))!;
 const quickFund = () => container.querySelector<HTMLButtonElement>('button[aria-describedby], span.relative button')!;
+const goalMenu = () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+/** Focuses `button`, clears the live region and presses it. Returns what the store announced. */
+const pressBlocked = (button: HTMLButtonElement) => {
+  act(() => button.focus());
+  expect(document.activeElement).toBe(button);
+  act(() => appStore.getState().announce(''));
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  return appStore.getState().ui.announcement;
+};
 
-test('a member with Vaults off sees the note and a disabled seal button', () => {
+test('a member with Vaults off sees the note, and the seal stays in the tab order, aria-disabled, and says why', () => {
   asMember();
   expect(container.textContent).toContain('The owner has turned off vault changes.');
-  expect(seal().disabled).toBe(true);
+  const button = seal();
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(button.className).toContain('aria-disabled:border-fg/15');
+  expect(button.className).toContain('aria-disabled:text-muted');
+  expect(pressBlocked(button)).toBe('The owner has turned off vault changes.');
+  expect(appStore.getState().data.vaults.find((v) => v.id === vault.id)!.sealed).toBe(false);
+});
+
+test('offline, the goal menu stays in the tab order, aria-disabled with no opacity, and says why', () => {
+  asMember({ online: false });
+  const button = goalMenu();
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(button.className).not.toMatch(/opacity-/);
+  expect(button.className).toContain('aria-disabled:border-fg/15');
+  expect(button.className).toContain('aria-disabled:text-muted');
+  expect(pressBlocked(button)).toBe('Offline. Changes are paused until you reconnect.');
+  expect(container.querySelector('[role="menu"]')).toBeNull();
 });
 
 test('a member with Deposits on keeps quick-fund enabled and sees no deposit note', () => {
@@ -59,6 +90,7 @@ test('a member with Deposits on keeps quick-fund enabled and sees no deposit not
 test('the owner sees no note and an enabled seal button', () => {
   expect(container.textContent).not.toContain('The owner has turned off');
   expect(seal().disabled).toBe(false);
+  expect(seal().getAttribute('aria-disabled')).toBeNull();
 });
 
 test('offline shows the bar without a live region, and disables quick-fund', () => {

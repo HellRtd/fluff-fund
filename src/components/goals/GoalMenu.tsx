@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Ellipsis } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore } from '../../state/store';
+import { BLOCKED_EDGE } from '../ui/blocked';
 import { focusAfterRemoval } from './focusAfterRemoval';
 
 interface GoalMenuProps {
@@ -79,9 +80,9 @@ export function GoalMenu({ goalId, name }: GoalMenuProps) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`More options for ${name}`}
-        disabled={!can}
-        onClick={() => (open ? close(false) : setOpen(true))}
-        className="grid size-11 place-items-center rounded-full text-muted hover:bg-fg/6 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+        aria-disabled={!can || undefined}
+        onClick={() => (!can ? announceBlocked('goals') : open ? close(false) : setOpen(true))}
+        className={`grid size-11 place-items-center rounded-full text-muted hover:bg-fg/6 hover:text-ink ${BLOCKED_EDGE} focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent`}
       >
         <Ellipsis size={20} strokeWidth={1.5} aria-hidden="true" />
       </button>

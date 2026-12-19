@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { DAYS_PER_MONTH, formatDate, monthsLabel } from '../../lib/dates';
 import { ALLOCATION_STEP_CENTS, maxAllocationCents } from '../../lib/finance';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { appStore, useApp, useModel } from '../../state/store';
 import { AreaNote } from '../ui/AreaNote';
+import { BLOCKED, BLOCKED_EDGE } from '../ui/blocked';
 import { Odometer } from '../ui/Odometer';
 import { tradeoffDonors } from '../../lib/tradeoff';
 import { AllocationSlider } from './AllocationSlider';
@@ -66,6 +67,7 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
   }, []);
 
   const undo = () => {
+    if (!can) return announceBlocked('goals');
     if (!changed) return;
     const { restoreAllocations, announce } = appStore.getState();
     restoreAllocations(snapshot);
@@ -104,7 +106,7 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
           type="button"
           aria-disabled={!changed}
           onClick={undo}
-          className="mt-3 h-11 rounded-full border border-control px-4 text-[13px] font-medium text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:border-fg/15 aria-disabled:text-muted aria-disabled:hover:bg-transparent"
+          className={`mt-3 h-11 rounded-full border border-control px-4 text-[13px] font-medium text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${BLOCKED}`}
         >
           Undo changes
         </button>
@@ -140,12 +142,12 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
                 {tradeoffId === goal.id ? (
                   <TradeoffGroup goalId={goal.id} onClose={closeTradeoff} />
                 ) : (
-                  canPull &&
-                  can && (
+                  canPull && (
                     <button
                       type="button"
-                      onClick={() => setTradeoffId(goal.id)}
-                      className="-ml-1 inline-flex h-11 items-center rounded-full px-1 text-[13px] text-accent underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+                      aria-disabled={!can || undefined}
+                      onClick={can ? () => setTradeoffId(goal.id) : () => announceBlocked('goals')}
+                      className={`-ml-1 inline-flex h-11 items-center rounded-full px-1 text-[13px] text-accent underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${BLOCKED_EDGE} aria-disabled:hover:text-muted`}
                     >
                       Pull from another goal
                       <span className="sr-only"> into {goal.shortName}</span>

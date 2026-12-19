@@ -6,8 +6,9 @@ import { formatMoney } from '../../lib/money';
 import { MAX_RULES, pendingRoundUp, planTrigger } from '../../lib/rules';
 import type { SavingsRule } from '../../lib/types';
 import { springs } from '../../motion/springs';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
+import { BLOCKED, BLOCKED_EDGE } from '../ui/blocked';
 import { Odometer } from '../ui/Odometer';
 import { RuleForm } from './RuleForm';
 
@@ -93,17 +94,17 @@ function Switch({
       type="button"
       role="switch"
       aria-checked={on}
-      disabled={!can}
-      onClick={onToggle}
-      className={`flex size-11 flex-none items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+      aria-disabled={!can || undefined}
+      onClick={can ? onToggle : () => announceBlocked('rules')}
+      className={`group/switch flex size-11 flex-none items-center justify-center rounded-full aria-disabled:cursor-not-allowed ${FOCUS}`}
     >
       <span className="sr-only">{label}</span>
       <span
         aria-hidden="true"
-        className={`relative h-6 w-11 rounded-full border transition-colors ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
+        className={`relative h-6 w-11 rounded-full border transition-colors group-aria-disabled/switch:border-fg/15 group-aria-disabled/switch:bg-transparent ${on ? 'border-accent-fill bg-accent-fill' : 'border-control bg-fg/5'}`}
       >
         <motion.span
-          className={`absolute top-[3px] left-[3px] size-4 rounded-full ${on ? 'bg-on-accent' : 'bg-muted'}`}
+          className={`absolute top-[3px] left-[3px] size-4 rounded-full group-aria-disabled/switch:bg-muted ${on ? 'bg-on-accent' : 'bg-muted'}`}
           animate={{ x: on ? 20 : 0 }}
           transition={springs.snappy}
         />
@@ -173,8 +174,9 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
         {rule.kind === 'roundup' && canSweep && (
           <button
             type="button"
-            disabled={!can}
+            aria-disabled={!can || undefined}
             onClick={(e) => {
+              if (!can) return announceBlocked('rules');
               onTrigger(rule, e.currentTarget, moved.current);
               // The button leaves once the round-ups are swept: focus moves to the row's switch.
               requestAnimationFrame(() =>
@@ -183,7 +185,7 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
                   ?.focus(),
               );
             }}
-            className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:bg-transparent ${FOCUS}`}
+            className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 ${BLOCKED} ${FOCUS}`}
           >
             Trigger rule now (+{' '}
             <span className="font-mono tnum">{formatMoney(waiting)}</span>)
@@ -194,11 +196,13 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
             <span className="text-xs text-muted">Delete this rule?</span>
             <button
               type="button"
+              aria-disabled={!can || undefined}
               onClick={() => {
+                if (!can) return announceBlocked('rules');
                 appStore.getState().deleteRule(rule.id);
                 onDeleted();
               }}
-              className={`min-h-11 rounded-full bg-accent-fill px-4 text-xs font-semibold text-on-accent ${FOCUS}`}
+              className={`min-h-11 rounded-full bg-accent-fill px-4 text-xs font-semibold text-on-accent ${BLOCKED_EDGE} ${FOCUS}`}
             >
               Delete rule<span className="sr-only">: {rule.label}</span>
             </button>
@@ -218,12 +222,13 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
           <button
             ref={del}
             type="button"
-            disabled={!can}
+            aria-disabled={!can || undefined}
             onClick={() => {
+              if (!can) return announceBlocked('rules');
               setConfirming(true);
               requestAnimationFrame(() => keep.current?.focus());
             }}
-            className={`min-h-11 rounded-full px-3 text-xs text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+            className={`min-h-11 rounded-full px-3 text-xs text-muted hover:text-ink ${BLOCKED_EDGE} aria-disabled:hover:text-muted ${FOCUS}`}
           >
             Delete<span className="sr-only"> rule: {rule.label}</span>
           </button>
@@ -333,10 +338,11 @@ export function RulesPanel({
             <button
               ref={add}
               type="button"
-              disabled={full || !can}
+              aria-disabled={!can || undefined}
+              disabled={can && full}
               aria-describedby={full ? `${uid}-full` : undefined}
-              onClick={() => setAdding(true)}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-control px-4 text-sm hover:bg-fg/5 disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
+              onClick={can ? () => setAdding(true) : () => announceBlocked('rules')}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-control px-4 text-sm hover:bg-fg/5 ${BLOCKED} ${FOCUS}`}
             >
               <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
               Add a rule

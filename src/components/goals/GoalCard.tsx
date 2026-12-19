@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { formatDate, monthsLabel } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import type { GoalModel } from '../../lib/types';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
+import { BLOCKED_EDGE } from '../ui/blocked';
 import { Card } from '../ui/Card';
 import { Odometer } from '../ui/Odometer';
 import { focusAfterRemoval } from './focusAfterRemoval';
@@ -22,12 +23,13 @@ function PurchaseButton({ goalId, shortName }: { goalId: string; shortName: stri
   return (
     <button
       type="button"
-      disabled={!can}
+      aria-disabled={!can || undefined}
       onBlur={() => setArmed(false)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') setArmed(false);
       }}
       onClick={() => {
+        if (!can) return announceBlocked('goals');
         if (!armed) {
           setArmed(true);
           appStore.getState().announce(`Press again to confirm purchasing ${shortName}.`);
@@ -36,7 +38,7 @@ function PurchaseButton({ goalId, shortName }: { goalId: string; shortName: stri
         focusAfterRemoval(goalId);
         appStore.getState().markPurchased(goalId);
       }}
-      className={`h-11 rounded-full bg-accent-fill px-[18px] text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+      className={`h-11 rounded-full bg-accent-fill px-[18px] text-sm font-semibold text-on-accent ${BLOCKED_EDGE} ${FOCUS}`}
     >
       {armed ? 'Confirm purchase' : 'Mark purchased'}
       <span className="sr-only"> for {shortName}</span>
@@ -94,9 +96,10 @@ export function GoalCard({ gm }: { gm: GoalModel }) {
               type="button"
               aria-pressed={isPrimary}
               aria-label={`Make ${goal.name} your Primary Focus`}
-              disabled={funded || !can}
-              onClick={() => appStore.getState().setPrimary(isPrimary ? null : goal.id)}
-              className={`grid size-11 place-items-center rounded-full hover:bg-fg/6 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${isPrimary ? 'text-accent' : 'text-muted hover:text-ink'} ${FOCUS}`}
+              aria-disabled={!can || undefined}
+              disabled={can && funded}
+              onClick={can ? () => appStore.getState().setPrimary(isPrimary ? null : goal.id) : () => announceBlocked('goals')}
+              className={`grid size-11 place-items-center rounded-full hover:bg-fg/6 ${isPrimary ? 'text-accent' : 'text-muted hover:text-ink'} ${BLOCKED_EDGE} ${FOCUS}`}
             >
               <Star size={20} strokeWidth={1.5} fill={isPrimary ? 'currentColor' : 'none'} aria-hidden="true" />
             </button>

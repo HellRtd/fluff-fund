@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { formatMoney } from '../../lib/money';
 import { routeSplits } from '../../lib/router';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
 import { goalShade, LEFTOVER_HATCH } from '../drawer/AllocateTab';
 import { Card } from '../ui/Card';
@@ -169,9 +169,9 @@ export function SurplusSplit() {
 
       <button
         type="button"
-        disabled={!can}
-        onClick={() => appStore.getState().openDrawer('allocate')}
-        className="mt-auto h-12 rounded-full border border-fg/14 bg-fg/5 font-medium text-ink hover:border-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:border-fg/15"
+        aria-disabled={!can || undefined}
+        onClick={can ? () => appStore.getState().openDrawer('allocate') : () => announceBlocked('goals')}
+        className="mt-auto h-12 rounded-full border border-fg/14 bg-fg/5 font-medium text-ink hover:border-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:border-fg/15 aria-disabled:text-muted aria-disabled:hover:border-fg/15"
       >
         Adjust allocation
       </button>

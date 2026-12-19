@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useCan } from '../hooks/useCan';
+import { announceBlocked, useCan } from '../hooks/useCan';
 import { useApp } from '../state/store';
 import { AreaNote } from './ui/AreaNote';
+import { BLOCKED } from './ui/blocked';
 import { BackupControls } from './BackupControls';
 import { ThemeToggle } from './header/ThemeToggle';
 
@@ -15,8 +16,9 @@ function ResetButton() {
   return (
     <button
       type="button"
-      disabled={!can}
+      aria-disabled={!can || undefined}
       onClick={() => {
+        if (!can) return announceBlocked('backups');
         if (!armed) return setArmed(true);
         setArmed(false);
         resetDemo();
@@ -26,7 +28,7 @@ function ResetButton() {
       onKeyDown={(e) => {
         if (e.key === 'Escape') setArmed(false);
       }}
-      className={`h-11 rounded-full border px-5 text-[13px] whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${
+      className={`h-11 rounded-full border px-5 text-[13px] whitespace-nowrap transition-colors ${BLOCKED} aria-disabled:hover:text-muted focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${
         armed ? 'border-accent text-accent' : 'border-fg/12 text-muted hover:text-ink'
       }`}
     >

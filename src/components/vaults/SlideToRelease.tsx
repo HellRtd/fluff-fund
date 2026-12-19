@@ -1,9 +1,10 @@
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { springs } from '../../motion/springs';
+import { BLOCKED_EDGE } from '../ui/blocked';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 const KNOB_PX = 44;
@@ -55,7 +56,8 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     // A touch drag sends no click, so a flag left by the last drag must not eat this press.
     swallowClick.current = false;
-    if ((e.pointerType === 'mouse' && e.button !== 0) || !knob.current?.contains(e.target as Node)) return;
+    // A blocked seal never moves; the click that follows says why.
+    if (!can || (e.pointerType === 'mouse' && e.button !== 0) || !knob.current?.contains(e.target as Node)) return;
     travel.current = Math.max(0, e.currentTarget.getBoundingClientRect().width - KNOB_PX - INSET_PX * 2);
     drag.current = { startX: e.clientX, from: x.get(), moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -106,9 +108,9 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
         <button
           ref={breakButton}
           type="button"
-          disabled={!can}
-          onClick={onComplete}
-          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 disabled:cursor-not-allowed disabled:opacity-50 text-xs leading-tight font-semibold whitespace-nowrap text-on-accent ${FOCUS}`}
+          aria-disabled={!can || undefined}
+          onClick={can ? onComplete : () => announceBlocked('vaults')}
+          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 text-xs leading-tight font-semibold whitespace-nowrap text-on-accent ${BLOCKED_EDGE} ${FOCUS}`}
         >
           Break seal
         </button>
@@ -128,7 +130,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
       ref={track}
       type="button"
       data-release
-      disabled={!can}
+      aria-disabled={!can || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -141,16 +143,19 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
           swallowClick.current = false;
           return;
         }
+        if (!can) return announceBlocked('vaults');
         setConfirming(true);
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={{ boxShadow: 'var(--plate-shadow)' }}
-      className={`relative flex h-[52px] min-w-0 flex-1 items-center overflow-hidden rounded-full bg-plate text-left select-none forced-colors:border disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+      className={`group/release relative flex h-[52px] min-w-0 flex-1 items-center overflow-hidden rounded-full bg-plate text-left select-none forced-colors:border aria-disabled:cursor-not-allowed ${FOCUS}`}
     >
       <motion.span aria-hidden="true" style={{ width: wash }} className="absolute inset-y-0 left-0 rounded-full bg-accent-fill/15" />
       <motion.span style={{ opacity: labelFade }} className="relative ml-[60px] flex min-w-0 flex-col pr-3 leading-tight">
         <span className="truncate text-xs text-muted">{releaseCents > 0 ? 'Slide to release' : 'Slide to break seal'}</span>{' '}
-        {releaseCents > 0 && <span className="truncate font-mono text-[13px] text-ink tnum">{formatMoney(releaseCents)}</span>}
+        {releaseCents > 0 && (
+          <span className="truncate font-mono text-[13px] text-ink tnum group-aria-disabled/release:text-muted">{formatMoney(releaseCents)}</span>
+        )}
         <span className="sr-only">{releaseCents > 0 ? ` from ${name}` : `on ${name}`}</span>
       </motion.span>
       {/* The wrapper is the scroll moment's GSAP handle; Framer Motion moves only the knob inside it (P5). */}
@@ -163,7 +168,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
           animate={{ scale: 1 }}
           transition={springs.bouncy}
           style={{ x }}
-          className="grid size-11 cursor-grab touch-none place-items-center rounded-full border border-accent bg-accent-fill text-on-accent active:cursor-grabbing"
+          className="grid size-11 cursor-grab touch-none place-items-center rounded-full border border-accent bg-accent-fill text-on-accent active:cursor-grabbing group-aria-disabled/release:cursor-not-allowed group-aria-disabled/release:border-fg/15 group-aria-disabled/release:bg-plate group-aria-disabled/release:text-muted"
         >
           <Lock size={16} strokeWidth={1.5} aria-hidden="true" />
         </motion.span>

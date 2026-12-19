@@ -1,7 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { ALLOCATION_STEP_CENTS } from '../../lib/finance';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 
 export type AdjustKind = 'drag' | 'key' | 'button';
@@ -61,11 +61,11 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
     if (e.button !== 0) return;
     e.preventDefault();
     pill.current?.focus({ preventScroll: true });
-    if (!can) return;
     if (e.pointerType === 'touch') {
       pending.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
     }
+    if (!can) return announceBlocked('goals');
     begin(e.currentTarget, e.pointerId, e.clientX);
   };
 
@@ -76,6 +76,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
       const dy = Math.abs(e.clientY - p.y);
       if (dx > SLOP_PX && dx > dy) {
         pending.current = null;
+        if (!can) return announceBlocked('goals');
         begin(e.currentTarget, e.pointerId, p.x);
       } else if (dy > SLOP_PX) {
         pending.current = null; // a scroll: the page keeps it
@@ -89,6 +90,8 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     if (pending.current?.id === e.pointerId) {
       pending.current = null;
+      // A tap only focuses the pill. On a blocked pill it also says why.
+      if (!can) announceBlocked('goals');
       return;
     }
     end();
@@ -96,7 +99,6 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? BIG_STEP : STEP;
-    if (!can) return;
     const moves: Record<string, Cents> = {
       ArrowRight: valueCents + step,
       ArrowUp: valueCents + step,
@@ -110,6 +112,10 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
     const next = moves[e.key];
     if (next === undefined) return;
     e.preventDefault();
+    if (!can) {
+      if (!e.repeat) announceBlocked('goals');
+      return;
+    }
     if (!stepping.current) {
       stepping.current = true;
       onStart('key');
@@ -137,7 +143,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
     <button
       type="button"
       aria-disabled={disabled || undefined}
-      onClick={() => !disabled && stepBy(dir * STEP)}
+      onClick={() => (!can ? announceBlocked('goals') : !disabled && stepBy(dir * STEP))}
       className={`group/step grid size-11 flex-none place-items-center rounded-full ${RING} aria-disabled:cursor-not-allowed`}
     >
       <span className="grid size-8 place-items-center rounded-full border border-control text-ink group-hover/step:bg-fg/6 group-aria-disabled/step:border-fg/15 group-aria-disabled/step:text-muted group-aria-disabled/step:group-hover/step:bg-transparent">

@@ -11,8 +11,9 @@ import {
   type NewRuleInput,
 } from '../../lib/rules';
 import { parseRupeesToCents } from '../../lib/validation';
-import { useCan } from '../../hooks/useCan';
+import { announceBlocked, useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
+import { BLOCKED_EDGE } from '../ui/blocked';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
 const BOX =
@@ -108,8 +109,9 @@ export function RuleForm({ onClose }: RuleFormProps) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!can) return announceBlocked('rules');
     setSubmitted(true);
-    if (full || !can) return;
+    if (full) return;
     const first = FIELD_ORDER.find((k) => all[k]);
     if (first) {
       document.getElementById(ids[first])?.focus();
@@ -266,9 +268,10 @@ export function RuleForm({ onClose }: RuleFormProps) {
         </button>
         <button
           type="submit"
-          disabled={full || !can}
+          aria-disabled={!can || undefined}
+          disabled={can && full}
           aria-describedby={full ? ids.form : undefined}
-          className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent ${BLOCKED_EDGE} ${FOCUS}`}
         >
           Add rule
         </button>

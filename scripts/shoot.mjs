@@ -2717,8 +2717,9 @@ async function sharingPass(browser, theme) {
 }
 
 /**
- * The member after the owner's invite (`?as=member`), with the default switches: the Vaults note shows
- * and the seal buttons are disabled, a quick-fund lands, and Activity holds the owner's invite.
+ * The member after the owner's invite (`?as=member`), with the default switches: the Vaults note shows,
+ * the seal buttons are aria-disabled, stay focusable and say why on Enter, a quick-fund lands, and
+ * Activity holds the owner's invite.
  */
 async function memberPass(browser, theme) {
   const row = (ok, msg) => {
@@ -2734,9 +2735,24 @@ async function memberPass(browser, theme) {
   const note = await vaults.getByText('The owner has turned off vault changes.', { exact: true }).isVisible();
   const seals = vaults.getByRole('button', { name: /^Seal vault/ });
   const sealCount = await seals.count();
-  const disabled = await Promise.all((await seals.all()).map((b) => b.isDisabled()));
+  const blocked = await Promise.all((await seals.all()).map((b) => b.getAttribute('aria-disabled')));
   row(note, 'the Vaults note "The owner has turned off vault changes." shows');
-  row(sealCount === 3 && disabled.every(Boolean), `${disabled.filter(Boolean).length} of ${sealCount} seal buttons are disabled`);
+  row(
+    sealCount === 3 && blocked.every((v) => v === 'true'),
+    `${blocked.filter((v) => v === 'true').length} of ${sealCount} seal buttons are aria-disabled`,
+  );
+  // A blocked control stays in the tab order, and pressing it announces the reason (design-system README).
+  const firstSeal = seals.first();
+  await firstSeal.focus();
+  const focused = await firstSeal.evaluate((el) => el === document.activeElement);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  const reason = await announced(page);
+  const stillOpen = (await vaults.getByRole('button', { name: /^Seal vault/ }).count()) === 3;
+  row(
+    focused && reason === 'The owner has turned off vault changes.' && stillOpen,
+    `Enter on a focused seal announces "${reason}" and seals nothing`,
+  );
   await page.screenshot({ path: path.join(outDir, `member-1440-${theme}.png`) });
   await runAxe(page, `${theme} 1440 member`);
 
