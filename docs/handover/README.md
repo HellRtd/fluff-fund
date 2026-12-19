@@ -363,7 +363,7 @@ No known defects are open at `aca9442`. One architecture deviation and six other
 | Stale branch | `wip/task-3` remains on GitHub; deleting it from the build session was refused | Delete it on GitHub |
 | Empty rollover with seed data | The seed overspends by Rs 30,805 on 10 Dec, so the dashed rollover segment shows nothing | Expected; spending under pace shows it |
 | Firebase setup by the owner | The project, the web config in `src/firebase/config.ts` and the owner's id in `firestore.rules` are the owner's to add | Follow [`docs/setup-firebase.md`](../setup-firebase.md), then `npm run check:deploy` and `npx firebase deploy` |
-| Unused storage helpers | `loadState`, `saveState` and `safeLocalStorage` in `src/lib/storage.ts` stay, though the session reads the old copy through `readLocalState` | Remove them when the old key is no longer read |
+| Unused storage helpers | `loadState` and `saveState` in `src/lib/storage.ts` have no caller and stay, since the session reads the old copy through `readLocalState` | Remove them when the old key is no longer read |
 
 Income, fixed costs and the ledger are seed data with no editing UI. Real use would need forms for them, which the original spec ruled out of scope.
 

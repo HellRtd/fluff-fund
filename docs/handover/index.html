@@ -497,7 +497,7 @@ footer{color:var(--muted);font-size:13px}
 <tr><td>Stale branch</td><td><code>wip/task-3</code> remains on GitHub</td><td>Delete it on GitHub</td></tr>
 <tr><td>Empty rollover on seed data</td><td>The seed runs Rs 30,805 over pace on 10 Dec</td><td>Expected; under-pace spending shows it</td></tr>
 <tr><td>Firebase setup by the owner</td><td>The project, the web config and the owner's id in <code>firestore.rules</code> are the owner's to add</td><td>Follow <code>docs/setup-firebase.md</code>, then <code>npm run check:deploy</code> and <code>npx firebase deploy</code></td></tr>
-<tr><td>Unused storage helpers</td><td><code>loadState</code>, <code>saveState</code> and <code>safeLocalStorage</code> stay, though the session reads the old copy through <code>readLocalState</code></td><td>Remove them when the old key is no longer read</td></tr>
+<tr><td>Unused storage helpers</td><td><code>loadState</code> and <code>saveState</code> have no caller and stay, since the session reads the old copy through <code>readLocalState</code></td><td>Remove them when the old key is no longer read</td></tr>
 </tbody></table></div>
 <p class="sub" style="margin-top:12px">Real personal use would also need forms for income, fixed costs and the ledger, which the spec left out.</p>
 </div></section>
