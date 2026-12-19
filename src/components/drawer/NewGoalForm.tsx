@@ -4,7 +4,9 @@ import { formatMoney } from '../../lib/money';
 import type { NewGoalInput } from '../../lib/types';
 import { parseRupeesToCents, validateNewGoal, type NewGoalErrors } from '../../lib/validation';
 import { useSmoothScroll } from '../../motion/SmoothScroll';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
+import { AreaNote } from '../ui/AreaNote';
 import { AllocationSlider } from './AllocationSlider';
 
 const CATEGORIES = ['Equipment', 'Travel', 'Reserve', 'Workspace', 'Studio', 'Home'] as const;
@@ -55,6 +57,7 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
 
   const model = useModel();
   const vaults = useApp((s) => s.data.vaults);
+  const can = useCan('goals');
   const { scrollTo, start } = useSmoothScroll();
 
   const [name, setName] = useState('');
@@ -100,7 +103,7 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (full) return;
+    if (full || !can) return;
     const first = FIELD_ORDER.find((k) => all[k]);
     if (first) {
       focusField(first);
@@ -309,10 +312,11 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
         Make this my Primary Focus
       </label>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+        <AreaNote area="goals" />
         <button
           type="submit"
-          disabled={full}
+          disabled={full || !can}
           aria-describedby={full ? ids.form : undefined}
           className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >

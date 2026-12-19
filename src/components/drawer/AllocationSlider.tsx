@@ -1,6 +1,7 @@
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ALLOCATION_STEP_CENTS } from '../../lib/finance';
+import { useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { springs } from '../../motion/springs';
 
@@ -63,6 +64,7 @@ function Tick({ left, flash }: { left: number; flash: number }) {
  */
 export function AllocationSlider({ label, valueCents, maxCents, limitCents, onChange, id, describedBy, invalid, onPastLimit }: AllocationSliderProps) {
   const labelId = useId();
+  const can = useCan('goals');
   const rail = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
   const over = useMotionValue(0);
@@ -104,7 +106,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
 
   const commit = (cents: Cents) => {
     const next = Math.min(limit, Math.max(0, snap(cents)));
-    if (next !== value) onChange(next);
+    if (can && next !== value) onChange(next);
   };
 
   const fromPointer = (clientX: number) => {
@@ -212,6 +214,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
     const next = moves[e.key];
     if (next === undefined) return;
     e.preventDefault();
+    if (!can) return;
     if (value >= limit && next >= limit && ['ArrowRight', 'ArrowUp', 'PageUp', 'End'].includes(e.key)) {
       // A held key scrubbing up to the limit stops there; only a fresh press asks to go higher.
       if (!e.repeat) onPastLimit?.();
@@ -238,7 +241,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
         onPointerCancel={onPointerCancel}
         // A child's implicit touch capture moves to the track when a drag starts; only the track's own loss ends the drag.
         onLostPointerCapture={(e) => e.target === e.currentTarget && release()}
-        className="relative h-11 cursor-pointer touch-pan-y px-3 select-none"
+        className={`relative h-11 touch-pan-y px-3 select-none ${can ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
       >
         <div ref={rail} data-rail className="absolute inset-x-3 top-1/2 h-2 -translate-y-1/2 rounded-full bg-fg/10">
           {limit < maxCents && (
@@ -265,6 +268,7 @@ export function AllocationSlider({ label, valueCents, maxCents, limitCents, onCh
               aria-labelledby={labelId}
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
+              aria-disabled={!can || undefined}
               aria-valuemin={0}
               aria-valuemax={limit}
               aria-valuenow={value}

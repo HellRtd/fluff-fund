@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useCan } from '../hooks/useCan';
 import { useApp } from '../state/store';
+import { AreaNote } from './ui/AreaNote';
 import { BackupControls } from './BackupControls';
 import { ThemeToggle } from './header/ThemeToggle';
 
@@ -8,10 +10,12 @@ function ResetButton() {
   const [armed, setArmed] = useState(false);
   const resetDemo = useApp((s) => s.resetDemo);
   const announce = useApp((s) => s.announce);
+  const can = useCan('backups');
 
   return (
     <button
       type="button"
+      disabled={!can}
       onClick={() => {
         if (!armed) return setArmed(true);
         setArmed(false);
@@ -22,11 +26,11 @@ function ResetButton() {
       onKeyDown={(e) => {
         if (e.key === 'Escape') setArmed(false);
       }}
-      className={`h-11 rounded-full border px-5 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${
+      className={`h-11 rounded-full border px-5 text-[13px] whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${
         armed ? 'border-accent text-accent' : 'border-fg/12 text-muted hover:text-ink'
       }`}
     >
-      {armed ? 'Click again to reset' : 'Reset demo data'}
+      {armed ? 'Click again to reset for both of you' : 'Reset demo data'}
     </button>
   );
 }
@@ -47,6 +51,7 @@ export function Footer() {
         <p className="m-0 mt-3.5 text-[13px] text-muted">Saved in the owner's Firebase project.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
+        <AreaNote area="backups" className="basis-full" />
         <BackupControls />
         <ThemeToggle />
         <ResetButton />

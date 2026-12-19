@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { DAYS_PER_MONTH, formatDate, monthsLabel } from '../../lib/dates';
 import { ALLOCATION_STEP_CENTS, maxAllocationCents } from '../../lib/finance';
+import { useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { appStore, useApp, useModel } from '../../state/store';
+import { AreaNote } from '../ui/AreaNote';
 import { Odometer } from '../ui/Odometer';
 import { tradeoffDonors } from '../../lib/tradeoff';
 import { AllocationSlider } from './AllocationSlider';
@@ -26,6 +28,7 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
   const model = useModel();
   const data = useApp((s) => s.data);
   const setAllocation = useApp((s) => s.setAllocation);
+  const can = useCan('goals');
   const list = useRef<HTMLUListElement>(null);
   const [ringId, setRingId] = useState<string | null>(null);
   /** The goal whose rebalance tradeoff is open; one at a time. */
@@ -39,7 +42,7 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
   const rows = model.goals.filter((g) => !g.funded);
   const primary = rows.find((g) => g.isPrimary);
   const leftover = Math.max(0, model.leftoverCents);
-  const changed = data.goals.some((g) => snapshot[g.id] !== undefined && snapshot[g.id] !== g.allocationCents);
+  const changed = can && data.goals.some((g) => snapshot[g.id] !== undefined && snapshot[g.id] !== g.allocationCents);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -71,6 +74,7 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
 
   return (
     <div>
+      <AreaNote area="goals" className="mb-4" />
       <div className="rounded-[20px] bg-plate p-4 shadow-[var(--plate-shadow)]">
         <div aria-hidden="true" className="flex h-3 gap-[2px] overflow-hidden rounded-full">
           {rows.map((g, i) =>
@@ -130,13 +134,14 @@ export function AllocateTab({ autoFocus, focusGoalId, snapshot }: AllocateTabPro
                     maxCents={model.surplusCents}
                     limitCents={limit}
                     onChange={(c) => setAllocation(goal.id, c)}
-                    onPastLimit={() => canPull && setTradeoffId(goal.id)}
+                    onPastLimit={() => canPull && can && setTradeoffId(goal.id)}
                   />
                 </div>
                 {tradeoffId === goal.id ? (
                   <TradeoffGroup goalId={goal.id} onClose={closeTradeoff} />
                 ) : (
-                  canPull && (
+                  canPull &&
+                  can && (
                     <button
                       type="button"
                       onClick={() => setTradeoffId(goal.id)}

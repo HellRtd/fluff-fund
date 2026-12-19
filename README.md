@@ -86,6 +86,6 @@ The target is WCAG 2.2 AA in both themes. Axe-core reports no violations for the
 | Vault chevron | per vault, after the seal control | Open or close its drawer | none | none |
 | Download backup | footer, first | Save the backup file, announce "Backup downloaded." | none | none |
 | Restore backup | footer, after Download backup | Open the file picker. A backup replaces the data, with a toast and Undo; any other file shows an alert and changes nothing | none | none |
-| Reset demo data | footer, after the theme toggle | The first press arms it ("Click again to reset"); the second restores the seed and announces it | Disarm | none |
+| Reset demo data | footer, after the theme toggle | The first press arms it ("Click again to reset for both of you"); the second restores the seed and announces it | Disarm | none |
 | Toast: Undo, Dismiss | after the footer, before the drawer; reachable only while a toast shows | Undo restores the change; Dismiss closes. A later change removes a toast's Undo | none | none |
 | Drawer | modal | none | Close, return focus | Tabs: Left and right |

@@ -13,18 +13,22 @@ import { PacingCard } from './components/overview/PacingCard';
 import { GoalGrid } from './components/goals/GoalGrid';
 import { VaultWall } from './components/vaults/VaultWall';
 import { Announcer } from './components/ui/Announcer';
+import { AreaNote } from './components/ui/AreaNote';
+import { OfflineBar } from './components/ui/OfflineBar';
 import { SectionBoundary } from './components/ui/SectionBoundary';
 import { SectionHeader } from './components/ui/SectionHeader';
 import { SkipLink } from './components/ui/SkipLink';
 import { Toasts } from './components/ui/Toasts';
 import { Intro, introWanted } from './motion/Intro';
+import type { Area } from './lib/access';
 import { SmoothScrollProvider } from './motion/SmoothScroll';
 import { useOpeningTimeline } from './motion/useOpeningTimeline';
 import { useScrollMoments } from './motion/useScrollMoments';
 
-const SECTIONS = [
+const SECTIONS: { id: string; name: string; title: string; intro: string; areas: Area[] }[] = [
   {
     id: 'targets',
+    areas: ['deposits', 'goals'],
     name: 'Purchase targets',
     title: 'Purchase targets',
     intro:
@@ -32,12 +36,14 @@ const SECTIONS = [
   },
   {
     id: 'cashflow',
+    areas: ['goals', 'rules'],
     name: 'Cashflow',
     title: 'Cashflow',
     intro: 'Every leak you plug goes to your Primary Focus. The ledger shows how many days each one buys back.',
   },
   {
     id: 'vaults',
+    areas: ['vaults'],
     name: 'Vaults',
     title: 'Vaults',
     intro:
@@ -62,6 +68,7 @@ export default function App() {
           <SectionBoundary name="Header">
             <Header />
           </SectionBoundary>
+          <OfflineBar />
           <main id="main" tabIndex={-1} className="outline-none">
             <h1 className="sr-only">Fluff Fund</h1>
             <SectionBoundary name="Overview">
@@ -76,6 +83,12 @@ export default function App() {
             {SECTIONS.map((s) => (
               <section key={s.id} id={s.id} aria-labelledby={`${s.id}-title`}>
                 <SectionHeader id={s.id} title={s.title} intro={s.intro} />
+                {/* Empty while every switch is on; the negative margin tucks a note under the header's rule. */}
+                <div className="-mt-3 mb-6 flex flex-col gap-1 empty:hidden">
+                  {s.areas.map((a) => (
+                    <AreaNote key={a} area={a} />
+                  ))}
+                </div>
                 <SectionBoundary name={s.name}>
                   {s.id === 'targets' ? (
                     <GoalGrid />

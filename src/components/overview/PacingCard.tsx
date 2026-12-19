@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import { useId, useMemo } from 'react';
+import { useCan } from '../../hooks/useCan';
 import { formatCompact, formatMoney } from '../../lib/money';
 import { monthPacing, type MonthPacing } from '../../lib/pacing';
 import { springs } from '../../motion/springs';
@@ -72,6 +73,7 @@ export function PacingCard() {
   const uid = useId();
   const data = useApp((s) => s.data);
   const setAutoSweep = useApp((s) => s.setAutoSweep);
+  const can = useCan('goals');
   const model = useModel();
   const day = useToday();
   const p = useMemo(() => monthPacing(data, day), [data, day]);
@@ -124,7 +126,7 @@ export function PacingCard() {
               role="switch"
               aria-checked={on}
               aria-describedby={`${uid}-desc`}
-              disabled={!primary}
+              disabled={!primary || !can}
               onClick={() => setAutoSweep(!data.autoSweep)}
               className={`flex min-h-11 w-full items-center justify-between gap-4 rounded-full text-left text-sm text-ink disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
             >

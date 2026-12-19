@@ -6,6 +6,7 @@ import { formatMoney } from '../../lib/money';
 import { pendingRoundUp, ruleMatches } from '../../lib/rules';
 import type { LedgerItem, SavingsRule } from '../../lib/types';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 import { useToday } from '../../state/clock';
 import { modelFor } from '../../state/model';
@@ -22,6 +23,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visi
 
 export function LeakAnalyzer() {
   const data = useApp((s) => s.data);
+  const can = useCan('goals');
   const [filter, setFilter] = useState<Filter>('all');
   const now = useToday();
   const counterRef = useRef<HTMLDivElement>(null);
@@ -153,19 +155,20 @@ export function LeakAnalyzer() {
                   {on ? (
                     <button
                       type="button"
+                      disabled={!can}
                       onClick={() => toggle(item, gain)}
                       className={`min-h-11 rounded-full bg-growth-soft px-3 text-xs whitespace-nowrap text-growth ${FOCUS}`}
                     >
                       {gain !== null ? `${formatDays(gain)} sooner, undo` : 'Redirected, undo'}
                       <span className="sr-only"> redirect of {item.merchant}</span>
                     </button>
-                  ) : !primary ? (
+                  ) : !primary || !can ? (
                     <button
                       type="button"
                       disabled
                       className="min-h-11 rounded-full border border-fg/12 px-3 text-xs whitespace-nowrap text-muted disabled:cursor-not-allowed"
                     >
-                      Set a Primary Focus first
+                      {can ? 'Set a Primary Focus first' : 'Redirect'}
                     </button>
                   ) : (
                     <button

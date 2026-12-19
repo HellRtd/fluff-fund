@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { safeToSpendCents } from '../../lib/finance';
 import { formatMoney } from '../../lib/money';
 import type { Goal, Vault } from '../../lib/types';
+import { useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
@@ -23,6 +24,7 @@ interface VaultBoxProps {
 
 export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
   const open = useApp((s) => s.ui.openVaultId === vault.id);
+  const can = useCan('vaults');
   const [stamp, setStamp] = useState(false);
   const sealButton = useRef<HTMLButtonElement>(null);
   const sealedRow = useRef<HTMLDivElement>(null);
@@ -99,8 +101,9 @@ export function VaultBox({ vault, totalCents, goals }: VaultBoxProps) {
             <button
               ref={sealButton}
               type="button"
+              disabled={!can}
               onClick={seal}
-              className={`h-12 min-w-0 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 ${FOCUS}`}
+              className={`h-12 min-w-0 flex-1 rounded-full border border-control px-3 text-xs text-ink hover:bg-fg/5 disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:bg-transparent ${FOCUS}`}
             >
               Seal vault<span className="sr-only">: {vault.name}</span>
             </button>

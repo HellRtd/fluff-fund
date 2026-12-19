@@ -4,6 +4,7 @@ import { formatLongDate } from '../../lib/dates';
 import { planDeposit, QUICK_FUND_CENTS } from '../../lib/finance';
 import { formatMoney, type Cents } from '../../lib/money';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 import { today } from '../../state/clock';
 import { modelFor } from '../../state/model';
@@ -17,9 +18,10 @@ interface QuickFundButtonProps {
 export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonProps) {
   const data = useApp((s) => s.data);
   const goal = data.goals.find((g) => g.id === goalId);
+  const can = useCan('deposits');
   const [ghost, setGhost] = useState<{ n: number; text: string } | null>(null);
   if (!goal) return null;
-  const blocked = planDeposit(data, goalId, cents) === null;
+  const blocked = !can || planDeposit(data, goalId, cents) === null;
 
   const fund = () => {
     if (blocked) return;
@@ -37,11 +39,11 @@ export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonP
       <motion.button
         type="button"
         aria-disabled={blocked || undefined}
-        aria-describedby={blocked ? describedBy : undefined}
+        aria-describedby={blocked && can ? describedBy : undefined}
         onClick={fund}
         whileTap={blocked ? undefined : { scale: 0.94 }}
         transition={springs.bouncy}
-        className={`h-11 rounded-full border border-control px-4 font-mono text-[13px] tnum whitespace-nowrap text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent ${blocked ? 'cursor-not-allowed opacity-50' : 'hover:bg-fg/6'}`}
+        className={`h-11 rounded-full border border-control px-4 font-mono text-[13px] tnum whitespace-nowrap text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:border-fg/15 aria-disabled:text-muted aria-disabled:hover:bg-transparent`}
       >
         + {formatMoney(cents)}
         <span className="sr-only"> to {goal.shortName}</span>
@@ -64,7 +66,8 @@ export function QuickFundButton({ goalId, cents, describedBy }: QuickFundButtonP
 
 export function QuickFundRow({ goalId }: { goalId: string }) {
   const data = useApp((s) => s.data);
-  const anyBlocked = QUICK_FUND_CENTS.some((c) => planDeposit(data, goalId, c) === null);
+  const can = useCan('deposits');
+  const anyBlocked = can && QUICK_FUND_CENTS.some((c) => planDeposit(data, goalId, c) === null);
   const reasonId = `qf-reason-${goalId}`;
   return (
     <div>

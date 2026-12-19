@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { formatMoney } from '../../lib/money';
 import { routeSplits } from '../../lib/router';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
 import { goalShade, LEFTOVER_HATCH } from '../drawer/AllocateTab';
 import { Card } from '../ui/Card';
@@ -15,6 +16,7 @@ export function SurplusSplit() {
 
   const surplus = Math.max(0, model.surplusCents);
   const data = useApp((s) => s.data);
+  const can = useCan('goals');
   const { incomeCents: income, essentialsCents, discretionaryCents } = routeSplits(data);
   const funnelStart = income > 0 ? ((essentialsCents + discretionaryCents) / income) * 100 : 0;
 
@@ -167,8 +169,9 @@ export function SurplusSplit() {
 
       <button
         type="button"
+        disabled={!can}
         onClick={() => appStore.getState().openDrawer('allocate')}
-        className="mt-auto h-12 rounded-full border border-fg/14 bg-fg/5 font-medium text-ink hover:border-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+        className="mt-auto h-12 rounded-full border border-fg/14 bg-fg/5 font-medium text-ink hover:border-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:border-fg/15"
       >
         Adjust allocation
       </button>

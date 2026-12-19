@@ -6,6 +6,7 @@ import { formatMoney, type Cents } from '../../lib/money';
 import { bezierPath, formatPercent, maxDiscretionaryCents, pulseCount, routeSplits } from '../../lib/router';
 import type { AppState, GoalModel } from '../../lib/types';
 import { springs } from '../../motion/springs';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp, useModel } from '../../state/store';
 import { today } from '../../state/clock';
 import { modelFor } from '../../state/model';
@@ -64,6 +65,7 @@ interface Edge {
  */
 export function RoutingCanvas() {
   const data = useApp((s) => s.data);
+  const can = useCan('goals');
   const paused = useApp((s) => s.ui.livePaused);
   const model = useModel();
   const reduce = useReducedMotion();
@@ -216,9 +218,9 @@ export function RoutingCanvas() {
         </div>
         <button
           type="button"
-          aria-disabled={budget === startBudget || undefined}
+          aria-disabled={!can || budget === startBudget || undefined}
           onClick={() => {
-            if (budget === startBudget) return;
+            if (!can || budget === startBudget) return;
             onStart('button');
             setBudget(startBudget);
             onRelease();

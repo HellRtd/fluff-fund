@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatDate, monthsLabel } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 import type { GoalModel } from '../../lib/types';
+import { useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { Card } from '../ui/Card';
@@ -17,9 +18,11 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visi
 
 function PurchaseButton({ goalId, shortName }: { goalId: string; shortName: string }) {
   const [armed, setArmed] = useState(false);
+  const can = useCan('goals');
   return (
     <button
       type="button"
+      disabled={!can}
       onBlur={() => setArmed(false)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') setArmed(false);
@@ -33,7 +36,7 @@ function PurchaseButton({ goalId, shortName }: { goalId: string; shortName: stri
         focusAfterRemoval(goalId);
         appStore.getState().markPurchased(goalId);
       }}
-      className={`h-11 rounded-full bg-accent-fill px-[18px] text-sm font-semibold text-on-accent ${FOCUS}`}
+      className={`h-11 rounded-full bg-accent-fill px-[18px] text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
     >
       {armed ? 'Confirm purchase' : 'Mark purchased'}
       <span className="sr-only"> for {shortName}</span>
@@ -46,6 +49,7 @@ export function GoalCard({ gm }: { gm: GoalModel }) {
   const highlighted = useApp((s) => s.ui.highlightGoalId === goal.id);
   const title = useRef<HTMLHeadingElement>(null);
   const [pulsing, setPulsing] = useState(false);
+  const can = useCan('goals');
 
   useEffect(() => {
     if (!highlighted) return;
@@ -90,7 +94,7 @@ export function GoalCard({ gm }: { gm: GoalModel }) {
               type="button"
               aria-pressed={isPrimary}
               aria-label={`Make ${goal.name} your Primary Focus`}
-              disabled={funded}
+              disabled={funded || !can}
               onClick={() => appStore.getState().setPrimary(isPrimary ? null : goal.id)}
               className={`grid size-11 place-items-center rounded-full hover:bg-fg/6 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${isPrimary ? 'text-accent' : 'text-muted hover:text-ink'} ${FOCUS}`}
             >

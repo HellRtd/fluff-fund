@@ -1,6 +1,7 @@
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 import { springs } from '../../motion/springs';
 
@@ -28,6 +29,7 @@ interface SlideToReleaseProps {
  */
 export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideToReleaseProps) {
   const [confirming, setConfirming] = useState(false);
+  const can = useCan('vaults');
   const reduce = useReducedMotion();
   const x = useMotionValue(0);
   const travel = useRef(0);
@@ -104,8 +106,9 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
         <button
           ref={breakButton}
           type="button"
+          disabled={!can}
           onClick={onComplete}
-          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 text-xs leading-tight font-semibold whitespace-nowrap text-on-accent ${FOCUS}`}
+          className={`min-h-12 min-w-0 flex-1 rounded-full bg-accent-fill px-2 disabled:cursor-not-allowed disabled:opacity-50 text-xs leading-tight font-semibold whitespace-nowrap text-on-accent ${FOCUS}`}
         >
           Break seal
         </button>
@@ -125,6 +128,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
       ref={track}
       type="button"
       data-release
+      disabled={!can}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -141,7 +145,7 @@ export function SlideToRelease({ name, releaseCents, stamp, onComplete }: SlideT
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={{ boxShadow: 'var(--plate-shadow)' }}
-      className={`relative flex h-[52px] min-w-0 flex-1 items-center overflow-hidden rounded-full bg-plate text-left select-none forced-colors:border ${FOCUS}`}
+      className={`relative flex h-[52px] min-w-0 flex-1 items-center overflow-hidden rounded-full bg-plate text-left select-none forced-colors:border disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
     >
       <motion.span aria-hidden="true" style={{ width: wash }} className="absolute inset-y-0 left-0 rounded-full bg-accent-fill/15" />
       <motion.span style={{ opacity: labelFade }} className="relative ml-[60px] flex min-w-0 flex-col pr-3 leading-tight">

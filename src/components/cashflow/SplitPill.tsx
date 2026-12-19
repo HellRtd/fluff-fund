@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { ALLOCATION_STEP_CENTS } from '../../lib/finance';
+import { useCan } from '../../hooks/useCan';
 import { formatMoney, type Cents } from '../../lib/money';
 
 export type AdjustKind = 'drag' | 'key' | 'button';
@@ -37,6 +38,7 @@ const RING = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visib
  * mostly sideways travel before it drags; mostly vertical travel scrolls the page. A tap only focuses the pill.
  */
 export function SplitPill({ labelId, name, display, valueCents, minCents, maxCents, valueText, onChange, onStart, onRelease }: SplitPillProps) {
+  const can = useCan('goals');
   const pill = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; value: Cents } | null>(null);
   const pending = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -59,6 +61,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
     if (e.button !== 0) return;
     e.preventDefault();
     pill.current?.focus({ preventScroll: true });
+    if (!can) return;
     if (e.pointerType === 'touch') {
       pending.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
@@ -93,6 +96,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? BIG_STEP : STEP;
+    if (!can) return;
     const moves: Record<string, Cents> = {
       ArrowRight: valueCents + step,
       ArrowUp: valueCents + step,
@@ -147,7 +151,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
 
   return (
     <div className="flex items-center gap-0.5">
-      {stepButton(-1, atMin)}
+      {stepButton(-1, atMin || !can)}
       <div
         ref={pill}
         role="slider"
@@ -158,6 +162,7 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
         aria-valuenow={valueCents}
         aria-valuetext={valueText}
         aria-orientation="horizontal"
+        aria-disabled={!can || undefined}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
         onBlur={onKeyUp}
@@ -169,11 +174,11 @@ export function SplitPill({ labelId, name, display, valueCents, minCents, maxCen
           end();
         }}
         onLostPointerCapture={end}
-        className={`flex h-11 min-w-[72px] cursor-ew-resize touch-pan-y items-center justify-center rounded-full border border-control bg-surface px-3 font-mono text-sm text-ink tnum select-none hover:bg-fg/6 ${RING}`}
+        className={`flex h-11 min-w-[72px] aria-disabled:cursor-not-allowed aria-disabled:border-fg/15 aria-disabled:text-muted aria-disabled:hover:bg-transparent cursor-ew-resize touch-pan-y items-center justify-center rounded-full border border-control bg-surface px-3 font-mono text-sm text-ink tnum select-none hover:bg-fg/6 ${RING}`}
       >
         {display}
       </div>
-      {stepButton(1, atMax)}
+      {stepButton(1, atMax || !can)}
     </div>
   );
 }

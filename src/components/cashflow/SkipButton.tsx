@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { planTrigger } from '../../lib/rules';
+import { useCan } from '../../hooks/useCan';
 import { formatMoney } from '../../lib/money';
 import type { AppState, LedgerItem, SavingsRule } from '../../lib/types';
 
@@ -17,8 +18,10 @@ interface SkipButtonProps {
 /** "+ Rs 1,500" on an impulse row: logs a skipped purchase and moves the rule's amount to the primary goal. */
 export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
   const reasonId = useId();
+  const can = useCan('rules');
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
-  const blocked = planTrigger(data, rule.id, now) === null;
+  const planBlocked = planTrigger(data, rule.id, now) === null;
+  const blocked = planBlocked || !can;
   const reason = !primary
     ? 'Set a Primary Focus first.'
     : primary.savedCents >= primary.targetCents
@@ -29,7 +32,7 @@ export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
       <button
         type="button"
         disabled={blocked}
-        aria-describedby={blocked ? reasonId : undefined}
+        aria-describedby={planBlocked ? reasonId : undefined}
         onClick={(e) => onRun(rule, item, e.currentTarget)}
         // 32 px box, with the hit area padded to 44 px so the target stays tappable.
         className={`relative h-8 rounded-full border border-control px-3 font-mono text-xs whitespace-nowrap text-ink tnum before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] hover:bg-fg/5 disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
@@ -40,7 +43,7 @@ export function SkipButton({ rule, item, data, now, onRun }: SkipButtonProps) {
           moves to {primary ? primary.shortName : 'your Primary Focus'} for a skipped {item.merchant} purchase
         </span>
       </button>
-      {blocked && (
+      {planBlocked && (
         <span id={reasonId} className="sr-only">
           {reason}
         </span>

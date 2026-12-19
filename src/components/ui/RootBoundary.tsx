@@ -45,7 +45,7 @@ export class RootBoundary extends Component<{ children: ReactNode }, { failed: b
         <h1 className="m-0 font-serif text-[44px] leading-[1.05] font-normal tracking-[-0.02em]">
           Fluff Fund could not be drawn.
         </h1>
-        <p className="m-0 text-sm leading-[1.6] text-muted">Your data is still saved in this browser.</p>
+        <p className="m-0 text-sm leading-[1.6] text-muted">Your data is still saved in the owner's Firebase project.</p>
         <div className="flex flex-wrap gap-3">
           <button
             type="button"

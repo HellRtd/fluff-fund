@@ -1,16 +1,18 @@
 import { backupFileName, serializeBackup } from '../lib/backup';
+import { useCan } from '../hooks/useCan';
 import { useApp } from '../state/store';
 import { today } from '../state/clock';
 import { BackupPicker } from './BackupPicker';
 
 const BUTTON =
-  'h-11 rounded-full border border-fg/12 px-5 text-[13px] whitespace-nowrap text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
+  'h-11 rounded-full border border-fg/12 px-5 text-[13px] whitespace-nowrap text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent disabled:cursor-not-allowed disabled:border-fg/15 disabled:hover:text-muted';
 
 /** Saves the data as a JSON file and reads one back (architecture P4). Nothing leaves the browser. */
 export function BackupControls() {
   const data = useApp((s) => s.data);
   const restoreBackup = useApp((s) => s.restoreBackup);
   const announce = useApp((s) => s.announce);
+  const can = useCan('backups');
 
   const download = () => {
     const url = URL.createObjectURL(new Blob([serializeBackup(data)], { type: 'application/json' }));
@@ -32,7 +34,7 @@ export function BackupControls() {
 
   return (
     // contain-inline-size: the alert wraps to the buttons' width and never widens the row.
-    <BackupPicker onRestore={restoreBackup} className={BUTTON} alertClassName="contain-inline-size">
+    <BackupPicker onRestore={restoreBackup} disabled={!can} className={BUTTON} alertClassName="contain-inline-size">
       {(hideAlert) => (
         <button
           type="button"

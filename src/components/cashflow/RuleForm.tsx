@@ -11,6 +11,7 @@ import {
   type NewRuleInput,
 } from '../../lib/rules';
 import { parseRupeesToCents } from '../../lib/validation';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
@@ -70,6 +71,7 @@ export function RuleForm({ onClose }: RuleFormProps) {
     form: `${uid}-form-error`,
   };
   const data = useApp((s) => s.data);
+  const can = useCan('rules');
   const primary = data.goals.find((g) => g.id === data.primaryGoalId);
   const merchants = [...new Set(data.ledger.filter((i) => i.kind === 'impulse').map((i) => i.merchant))];
   const vaults = data.vaults.filter((v) => v.id !== BUFFER_VAULT_ID);
@@ -107,7 +109,7 @@ export function RuleForm({ onClose }: RuleFormProps) {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
-    if (full) return;
+    if (full || !can) return;
     const first = FIELD_ORDER.find((k) => all[k]);
     if (first) {
       document.getElementById(ids[first])?.focus();
@@ -264,7 +266,7 @@ export function RuleForm({ onClose }: RuleFormProps) {
         </button>
         <button
           type="submit"
-          disabled={full}
+          disabled={full || !can}
           aria-describedby={full ? ids.form : undefined}
           className={`h-11 rounded-full bg-accent-fill px-6 font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >

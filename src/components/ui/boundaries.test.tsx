@@ -98,6 +98,7 @@ test('root fallback resets demo data on the second press', () => {
     ),
   );
   expect(container.querySelector('h1')?.textContent).toBe('Fluff Fund could not be drawn.');
+  expect(container.textContent).toContain("Your data is still saved in the owner's Firebase project.");
   click(button('Reset demo data'));
   expect(button('Click again to reset')).toBeDefined();
   expect(reset).not.toHaveBeenCalled();

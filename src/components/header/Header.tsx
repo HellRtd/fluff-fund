@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
 import { useRef, type MouseEvent } from 'react';
 import { useActiveSection } from '../../hooks/useActiveSection';
+import { useCan } from '../../hooks/useCan';
 import { ScrollTrigger, useGSAP } from '../../motion/gsap';
 import { useSmoothScroll } from '../../motion/SmoothScroll';
 import { springs } from '../../motion/springs';
@@ -20,6 +21,7 @@ export function Header() {
   const active = useActiveSection(SECTION_IDS);
   const { scrollTo } = useSmoothScroll();
   const openDrawer = useApp((s) => s.openDrawer);
+  const can = useCan('goals');
 
   // Compact state, not motion: it applies under reduced motion too (the CSS transition is off there).
   useGSAP(
@@ -78,21 +80,23 @@ export function Header() {
           <AccountButton />
           <motion.button
             type="button"
+            disabled={!can}
             onClick={() => openDrawer('new')}
             whileTap={{ scale: 0.94 }}
             transition={springs.bouncy}
-            className={`hidden h-11 flex-none items-center gap-2 rounded-full bg-accent-fill px-[22px] font-semibold whitespace-nowrap text-on-accent md:inline-flex lg:hidden xl:inline-flex ${RING}`}
+            className={`hidden h-11 flex-none items-center gap-2 rounded-full bg-accent-fill px-[22px] font-semibold whitespace-nowrap text-on-accent disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex lg:hidden xl:inline-flex ${RING}`}
           >
             <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
             New goal
           </motion.button>
           <motion.button
             type="button"
+            disabled={!can}
             onClick={() => openDrawer('new')}
             whileTap={{ scale: 0.94 }}
             transition={springs.bouncy}
             aria-label="New goal"
-            className={`grid size-11 flex-none place-items-center rounded-full bg-accent-fill text-on-accent md:hidden lg:grid xl:hidden ${RING}`}
+            className={`grid size-11 flex-none place-items-center rounded-full bg-accent-fill text-on-accent disabled:cursor-not-allowed disabled:opacity-50 md:hidden lg:grid xl:hidden ${RING}`}
           >
             <Plus size={20} strokeWidth={1.5} aria-hidden="true" />
           </motion.button>

@@ -6,6 +6,7 @@ import { formatMoney } from '../../lib/money';
 import { MAX_RULES, pendingRoundUp, planTrigger } from '../../lib/rules';
 import type { SavingsRule } from '../../lib/types';
 import { springs } from '../../motion/springs';
+import { useCan } from '../../hooks/useCan';
 import { appStore, useApp } from '../../state/store';
 import { Odometer } from '../ui/Odometer';
 import { RuleForm } from './RuleForm';
@@ -86,13 +87,15 @@ function Switch({
   label: string;
   onToggle(): void;
 }) {
+  const can = useCan('rules');
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      disabled={!can}
       onClick={onToggle}
-      className={`flex size-11 flex-none items-center justify-center rounded-full ${FOCUS}`}
+      className={`flex size-11 flex-none items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
     >
       <span className="sr-only">{label}</span>
       <span
@@ -123,6 +126,7 @@ interface RuleRowProps {
 
 function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
   const row = useRef<HTMLLIElement>(null);
+  const can = useCan('rules');
   const data = useApp((s) => s.data);
   const [confirming, setConfirming] = useState(false);
   const del = useRef<HTMLButtonElement>(null);
@@ -169,6 +173,7 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
         {rule.kind === 'roundup' && canSweep && (
           <button
             type="button"
+            disabled={!can}
             onClick={(e) => {
               onTrigger(rule, e.currentTarget, moved.current);
               // The button leaves once the round-ups are swept: focus moves to the row's switch.
@@ -178,7 +183,7 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
                   ?.focus(),
               );
             }}
-            className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 ${FOCUS}`}
+            className={`min-h-11 rounded-full border border-control px-4 text-xs whitespace-nowrap hover:bg-fg/5 disabled:cursor-not-allowed disabled:border-fg/15 disabled:text-muted disabled:hover:bg-transparent ${FOCUS}`}
           >
             Trigger rule now (+{' '}
             <span className="font-mono tnum">{formatMoney(waiting)}</span>)
@@ -213,11 +218,12 @@ function RuleRow({ rule, now, onTrigger, onDeleted }: RuleRowProps) {
           <button
             ref={del}
             type="button"
+            disabled={!can}
             onClick={() => {
               setConfirming(true);
               requestAnimationFrame(() => keep.current?.focus());
             }}
-            className={`min-h-11 rounded-full px-3 text-xs text-muted hover:text-ink ${FOCUS}`}
+            className={`min-h-11 rounded-full px-3 text-xs text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
           >
             Delete<span className="sr-only"> rule: {rule.label}</span>
           </button>
@@ -247,6 +253,7 @@ export function RulesPanel({
   onTrigger,
 }: RulesPanelProps) {
   const uid = useId();
+  const can = useCan('rules');
   const data = useApp((s) => s.data);
   const [adding, setAdding] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
@@ -326,7 +333,7 @@ export function RulesPanel({
             <button
               ref={add}
               type="button"
-              disabled={full}
+              disabled={full || !can}
               aria-describedby={full ? `${uid}-full` : undefined}
               onClick={() => setAdding(true)}
               className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-control px-4 text-sm hover:bg-fg/5 disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
