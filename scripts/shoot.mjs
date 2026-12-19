@@ -1275,7 +1275,7 @@ async function keyboardPass(browser, theme) {
   const dialog = (page) => page.getByRole('dialog');
   const status = async (page) => norm(await page.locator('[role="status"]').first().textContent());
 
-  // Rows 1 to 4: skip link, nav tabs, theme toggle, New goal. Tab order is checked as a sequence.
+  // Rows 1 to 4: skip link, nav tabs, theme toggle, the account button, New goal. Tab order is checked as a sequence.
   {
     const { context, page } = await start();
     await page.keyboard.press('Tab');
@@ -1286,18 +1286,24 @@ async function keyboardPass(browser, theme) {
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     const order = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Tab');
       order.push(await activeName(page));
     }
-    // Stops 1 to 9 as numbered in the audit table.
+    // Stops 1 to 10 as numbered in the audit table.
     const brand = /^Fluff Fund/.test(order[1] ?? '');
     const navOk = order.slice(2, 6).join('|') === 'Overview|Purchase Targets|Cashflow|Vaults';
     row(
-      order[0] === 'Skip to content' && brand && navOk && /^Unassigned/.test(order[6] ?? '') && /^Switch to/.test(order[7] ?? '') && order[8] === 'New goal',
-      `Tab stops 1 skip, 2 brand, 3-6 nav, 7 Unassigned, 8 theme toggle, 9 New goal (${order.map((n, i) => `${i + 1} ${n.slice(0, 14)}`).join(', ')})`,
+      order[0] === 'Skip to content' &&
+        brand &&
+        navOk &&
+        /^Unassigned/.test(order[6] ?? '') &&
+        /^Switch to/.test(order[7] ?? '') &&
+        order[8] === 'Sharing and activity' &&
+        order[9] === 'New goal',
+      `Tab stops 1 skip, 2 brand, 3-6 nav, 7 Unassigned, 8 theme toggle, 9 account, 10 New goal (${order.map((n, i) => `${i + 1} ${n.slice(0, 14)}`).join(', ')})`,
     );
-    // Tab order so far: skip, brand link, 4 nav links, Unassigned pill, toggle, New goal.
+    // Tab order so far: skip, brand link, 4 nav links, Unassigned pill, toggle, account button, New goal.
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForTimeout(1500);
     await tabTo(page, /^Vaults$/, 'the Vaults nav link');
@@ -1319,6 +1325,17 @@ async function keyboardPass(browser, theme) {
     await page.keyboard.press('Space');
     await page.waitForTimeout(700);
     row((await page.evaluate(() => document.documentElement.dataset.theme)) === before, 'Space on the theme toggle switches back');
+    // The account button opens the sharing panel; Esc closes it and returns focus.
+    await tabTo(page, /^Sharing and activity$/, 'the account button');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(900);
+    const panelTitle = (await dialog(page).isVisible()) ? norm((await dialog(page).locator('h2').textContent()) ?? '') : null;
+    const switchCount = await dialog(page).getByRole('switch').count();
+    row(panelTitle === 'Sharing', `Enter on the account button opens the "${panelTitle}" panel (${switchCount} switches before an invite)`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    const fromPanel = await activeName(page);
+    row(!(await dialog(page).isVisible()) && fromPanel === 'Sharing and activity', `Esc closes the panel and returns focus to "${fromPanel}"`);
     await tabTo(page, /^New goal$/, 'New goal');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(900);

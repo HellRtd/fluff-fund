@@ -47,6 +47,8 @@ export interface Session {
 
 export interface UiState {
   drawer: { open: boolean; tab: 'allocate' | 'new'; focusGoalId: string | null };
+  /** The account button's sharing and activity panel. */
+  fundPanel: boolean;
   openVaultId: string | null;
   highlightGoalId: string | null;
   livePaused: boolean;
@@ -110,6 +112,8 @@ export interface AppStore {
   can(area: Area): boolean;
   openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
   closeDrawer(): void;
+  openFundPanel(): void;
+  closeFundPanel(): void;
   setDrawerTab(tab: 'allocate' | 'new'): void;
   setOpenVault(id: string | null): void;
   clearHighlight(): void;
@@ -121,13 +125,22 @@ export interface AppStore {
 }
 
 const MAX_TOASTS = 3;
-const OFFLINE = 'Offline. Changes are paused until you reconnect.';
+export const OFFLINE = 'Offline. Changes are paused until you reconnect.';
 const SERVER_REFUSED = 'Not saved. The server refused the change.';
+
+/** The toast for a write that did not land. A member's refusal names the switch that is off. */
+export function notSavedText(reason: 'denied' | 'offline' | 'failed', role: Role, area: ChangeArea): string {
+  if (reason === 'offline') return 'Not saved. Check your connection.';
+  if (reason === 'failed') return 'Not saved. Check your connection and try again.';
+  return role === 'member' && area !== 'people' ? `Not saved. ${offReason(area)}` : SERVER_REFUSED;
+}
+
 /** How long a landed write waits for the snapshot with its change id before newer snapshots show. */
 const STAMP_WAIT_MS = 1000;
 
 const initialUi = (): UiState => ({
   drawer: { open: false, tab: 'allocate', focusGoalId: null },
+  fundPanel: false,
   openVaultId: 'fixed-deposit',
   highlightGoalId: null,
   livePaused: false,
@@ -195,11 +208,8 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       return false;
     };
 
-    const failText = (area: ChangeArea, reason: 'denied' | 'offline' | 'failed'): string => {
-      if (reason === 'offline') return 'Not saved. Check your connection.';
-      if (reason === 'failed') return 'Not saved. Check your connection and try again.';
-      return get().session.role === 'member' && area !== 'people' ? `Not saved. ${offReason(area)}` : SERVER_REFUSED;
-    };
+    const failText = (area: ChangeArea, reason: 'denied' | 'offline' | 'failed'): string =>
+      notSavedText(reason, get().session.role, area);
 
     const stopFallback = () => {
       clearTimeout(fallback);
@@ -689,6 +699,12 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       },
       closeDrawer() {
         set((s) => ({ ui: { ...s.ui, drawer: { ...s.ui.drawer, open: false } } }));
+      },
+      openFundPanel() {
+        set((s) => ({ ui: { ...s.ui, fundPanel: true } }));
+      },
+      closeFundPanel() {
+        set((s) => ({ ui: { ...s.ui, fundPanel: false } }));
       },
       setDrawerTab(tab) {
         set((s) => ({ ui: { ...s.ui, drawer: { ...s.ui.drawer, tab } } }));

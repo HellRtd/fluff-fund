@@ -6,6 +6,7 @@ import { ScrollTrigger, useGSAP } from '../../motion/gsap';
 import { useSmoothScroll } from '../../motion/SmoothScroll';
 import { springs } from '../../motion/springs';
 import { useApp } from '../../state/store';
+import { AccountButton } from '../fund/AccountButton';
 import { NavPill, SECTIONS } from './NavPill';
 import { SafeToSpend } from './SafeToSpend';
 import { ThemeToggle } from './ThemeToggle';
@@ -56,7 +57,8 @@ export function Header() {
           className={`flex flex-col rounded-lg leading-none text-ink no-underline ${RING}`}
         >
           <span className="font-serif text-[22px] tracking-[-0.01em] italic sm:text-[27px]">Fluff Fund</span>
-          <span aria-hidden="true" className="mt-[5px] font-mono text-[9px] tracking-[0.24em] whitespace-nowrap text-muted max-[379px]:hidden">
+          {/* The decorative line gives way where the row is tight: below 440 px, and from lg to xl beside the nav bar. */}
+          <span aria-hidden="true" className="mt-[5px] font-mono text-[9px] tracking-[0.24em] whitespace-nowrap text-muted max-[439px]:hidden lg:max-xl:hidden">
             PRIVATE RESERVE // 01
           </span>
         </a>
@@ -73,6 +75,7 @@ export function Header() {
           <div className="hidden md:block">
             <ThemeToggle />
           </div>
+          <AccountButton />
           <motion.button
             type="button"
             onClick={() => openDrawer('new')}

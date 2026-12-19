@@ -5,6 +5,7 @@ import { RoutingCanvas } from './components/cashflow/RoutingCanvas';
 import { SurplusSplit } from './components/cashflow/SurplusSplit';
 import { AllocatorDrawer } from './components/drawer/AllocatorDrawer';
 import { NoiseOverlay } from './components/effects/NoiseOverlay';
+import { FundPanel } from './components/fund/FundPanel';
 import { Footer } from './components/Footer';
 import { Header } from './components/header/Header';
 import { HeroCard } from './components/hero/HeroCard';
@@ -100,6 +101,9 @@ export default function App() {
         </SectionBoundary>
         <SectionBoundary name="Allocator drawer">
           <AllocatorDrawer />
+        </SectionBoundary>
+        <SectionBoundary name="Sharing and activity">
+          <FundPanel />
         </SectionBoundary>
       </SmoothScrollProvider>
     </MotionConfig>

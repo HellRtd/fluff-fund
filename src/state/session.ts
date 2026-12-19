@@ -16,7 +16,7 @@ import { isLinked, markLinked, readLocalState, safeLocalStorage } from '../lib/s
 import type { AppState } from '../lib/types';
 import { now } from './clock';
 import { nullWriter, type FundWriter, type WriteResult } from './fundWriter';
-import { appStore, type Session, type SessionStatus } from './store';
+import { appStore, notSavedText, OFFLINE, type Session, type SessionStatus } from './store';
 
 export type FundSummary = ReturnType<typeof fundSummary>;
 
@@ -52,6 +52,7 @@ function shared<T>(initial: T) {
 const activity = shared<ActivityEntry[]>([]);
 const people = shared<People | null>(null);
 const choice = shared<Choice | null>(null);
+const signedIn = shared<SignedIn | null>(null);
 
 /** The newest 100 change records, newest first. Empty while signed out. */
 export function useActivity(): ActivityEntry[] {
@@ -61,6 +62,11 @@ export function useActivity(): ActivityEntry[] {
 /** The owner, the member and the open invites, or null before the first snapshot. */
 export function usePeople(): People | null {
   return useSyncExternalStore(people.subscribe, people.get);
+}
+
+/** The signed-in account's uid, email and name, or null while signed out. */
+export function useSignedIn(): SignedIn | null {
+  return useSyncExternalStore(signedIn.subscribe, signedIn.get);
 }
 
 /** The figures of both copies while the owner chooses, else null. */
@@ -305,6 +311,7 @@ export function startSession(): () => void {
       unwatch = fb.watchUser((user) => {
         endAccount();
         onCache(false);
+        signedIn.set(user);
         if (user) {
           endAccount = openAccount(fb, user, onCache);
         } else {
@@ -346,6 +353,42 @@ export async function signInWithGoogle(): Promise<void> {
   } catch {
     // The person closed the popup, or the browser blocked it; the button stays.
   }
+}
+
+type PeopleModule = typeof import('../firebase/people');
+
+/**
+ * Sends one people change for the owner. Offline it announces why and sends nothing, so Firestore
+ * never queues it. A refusal or failure toasts, and the server's people stay on screen (P8).
+ * Resolves true when the change landed.
+ */
+async function changePeople(write: (module: PeopleModule) => Promise<WriteResult>): Promise<boolean> {
+  const { session, announce } = appStore.getState();
+  if (session.role !== 'owner') return false;
+  if (!session.online) {
+    announce(OFFLINE);
+    return false;
+  }
+  const result: WriteResult = await import('../firebase/people')
+    .then(write)
+    .catch(() => ({ ok: false, reason: 'failed' }));
+  if (!result.ok) appStore.getState().pushToast(notSavedText(result.reason, 'owner', 'people'));
+  return result.ok;
+}
+
+/** Owner only. Invites `email` with `switches`. */
+export function invitePerson(email: string, switches: Switches): Promise<boolean> {
+  return changePeople((p) => p.invite(email, switches));
+}
+
+/** Owner only. Sets the switches of the member, by uid, or of the open invite, by email. */
+export function setPersonSwitches(target: { uid: string } | { email: string }, switches: Switches): Promise<boolean> {
+  return changePeople((p) => p.setSwitches(target, switches));
+}
+
+/** Owner only. Removes the member, when `uid` is given, and any invite for `email`. */
+export function removePerson(person: { uid?: string; email: string }): Promise<boolean> {
+  return changePeople((p) => p.removePerson(person));
 }
 
 export async function signOut(): Promise<void> {

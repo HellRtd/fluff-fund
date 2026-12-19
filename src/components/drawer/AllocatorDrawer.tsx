@@ -1,9 +1,10 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useHoldPage } from '../../hooks/useHoldPage';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import type { Cents } from '../../lib/money';
-import { useSmoothScroll } from '../../motion/SmoothScroll';
 import { EASE_OUT_EXPO, springs } from '../../motion/springs';
 import { appStore, useApp } from '../../state/store';
 import { AllocateTab } from './AllocateTab';
@@ -16,17 +17,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 const MD = '(min-width: 48rem)';
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
-
-function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const m = window.matchMedia(query);
-      m.addEventListener('change', onChange);
-      return () => m.removeEventListener('change', onChange);
-    },
-    () => window.matchMedia(query).matches,
-  );
-}
 
 function Panel() {
   const uid = useId();
@@ -162,20 +152,7 @@ function Panel() {
 /** Spec §5.4: a focus-trapped dialog, a right-hand slide-over from `md`, a bottom sheet below it. */
 export function AllocatorDrawer() {
   const open = useApp((s) => s.ui.drawer.open);
-  const { stop, start } = useSmoothScroll();
-
-  // The page holds still while the drawer is open; the drawer's scroller keeps its own wheel (data-lenis-prevent).
-  useEffect(() => {
-    if (!open) return;
-    stop();
-    const html = document.documentElement;
-    const before = html.style.overflow;
-    html.style.overflow = 'hidden';
-    return () => {
-      html.style.overflow = before;
-      start();
-    };
-  }, [open, stop, start]);
+  useHoldPage(open);
 
   return (
     <AnimatePresence>

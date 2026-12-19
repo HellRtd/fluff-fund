@@ -34,6 +34,9 @@ const fb = vi.hoisted(() => {
     activity: listener<unknown[]>(),
     accessOf: vi.fn(),
     joinWithInvite: vi.fn(),
+    invite: vi.fn(),
+    setSwitches: vi.fn(),
+    removePerson: vi.fn(),
     createFund: vi.fn(),
     restoreFund: vi.fn(),
     emulatorSignIn: vi.fn(),
@@ -84,6 +87,9 @@ vi.mock('../firebase/people', () => ({
   subscribeActivity: listen(fb.activity),
   accessOf: fb.accessOf,
   joinWithInvite: fb.joinWithInvite,
+  invite: fb.invite,
+  setSwitches: fb.setSwitches,
+  removePerson: fb.removePerson,
 }));
 vi.mock('../firebase/writer', () => ({ createFundWriter: () => fb.writer }));
 
@@ -145,6 +151,7 @@ beforeEach(async () => {
   Object.assign(fb, { configured: true, emulators: false, calls: [], onUser: null, unwatched: false });
   fb.fund.current = fb.people.current = fb.activity.current = null;
   for (const mock of [fb.accessOf, fb.joinWithInvite, fb.createFund, fb.restoreFund, fb.emulatorSignIn, fb.writer.commit]) mock.mockReset();
+  for (const mock of [fb.invite, fb.setSwitches, fb.removePerson]) mock.mockReset().mockResolvedValue({ ok: true, changeId: 'people' });
   fb.createFund.mockResolvedValue({ ok: true, changeId: 'created' });
   fb.restoreFund.mockResolvedValue({ ok: true, changeId: 'replaced' });
   fb.writer.commit.mockResolvedValue({ ok: true, changeId: 'replaced' });
@@ -490,5 +497,49 @@ describe('the session', () => {
     expect(fb.signInWithGoogle).toHaveBeenCalledTimes(1);
     await session.signOut();
     expect(fb.signOutUser).toHaveBeenCalledTimes(1);
+  });
+
+  test('useSignedIn follows the signed-in account', async () => {
+    await signIn(owner, { role: 'owner', switches: ALL });
+    expect(read(session.useSignedIn)).toEqual(owner);
+    act(() => fb.onUser!(null));
+    expect(read(session.useSignedIn)).toBeNull();
+  });
+});
+
+describe("the owner's people changes", () => {
+  test('invite, switches and remove reach people.ts and resolve true when they land', async () => {
+    await signIn(owner, { role: 'owner', switches: ALL });
+    await expect(session.invitePerson('sam@example.com', DEFAULT_SWITCHES)).resolves.toBe(true);
+    expect(fb.invite).toHaveBeenCalledWith('sam@example.com', DEFAULT_SWITCHES);
+    await expect(session.setPersonSwitches({ uid: 'member-uid' }, ALL)).resolves.toBe(true);
+    expect(fb.setSwitches).toHaveBeenCalledWith({ uid: 'member-uid' }, ALL);
+    await expect(session.removePerson({ uid: 'member-uid', email: 'member@example.com' })).resolves.toBe(true);
+    expect(fb.removePerson).toHaveBeenCalledWith({ uid: 'member-uid', email: 'member@example.com' });
+    expect(appStore.getState().toasts).toEqual([]);
+  });
+
+  test('offline, a change announces why and never reaches Firestore', async () => {
+    await signIn(owner, { role: 'owner', switches: ALL });
+    act(() => appStore.getState().setSession({ online: false }));
+    await expect(session.invitePerson('sam@example.com', DEFAULT_SWITCHES)).resolves.toBe(false);
+    expect(fb.invite).not.toHaveBeenCalled();
+    expect(appStore.getState().ui.announcement).toBe('Offline. Changes are paused until you reconnect.');
+  });
+
+  test('a refused or failed change toasts and resolves false', async () => {
+    await signIn(owner, { role: 'owner', switches: ALL });
+    fb.setSwitches.mockResolvedValueOnce({ ok: false, reason: 'denied' });
+    await expect(session.setPersonSwitches({ email: 'sam@example.com' }, ALL)).resolves.toBe(false);
+    expect(appStore.getState().toasts.at(-1)?.text).toBe('Not saved. The server refused the change.');
+    fb.removePerson.mockRejectedValueOnce(new Error('network'));
+    await expect(session.removePerson({ email: 'sam@example.com' })).resolves.toBe(false);
+    expect(appStore.getState().toasts.at(-1)?.text).toBe('Not saved. Check your connection and try again.');
+  });
+
+  test('the member changes no people', async () => {
+    await signIn(member, { role: 'member', switches: ALL });
+    await expect(session.removePerson({ uid: 'member-uid', email: 'member@example.com' })).resolves.toBe(false);
+    expect(fb.removePerson).not.toHaveBeenCalled();
   });
 });
