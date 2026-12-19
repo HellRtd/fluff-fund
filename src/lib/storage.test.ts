@@ -83,7 +83,7 @@ describe('storage', () => {
     expect(load({ goals: [{ ...s.goals[0], allocationCents: MAX_STORED_CENTS + 1 }] })).toBeNull();
     expect(load({ vaults: [{ ...s.vaults[0], freeCashCents: MAX_STORED_CENTS + 1 }] })).toBeNull();
     expect(load({ profile: { ...s.profile, netIncomeCents: MAX_STORED_CENTS + 1 } })).toBeNull();
-    expect(load({ goals: [{ ...s.goals[0], targetCents: MAX_STORED_CENTS }] })!.goals[0].targetCents).toBe(MAX_STORED_CENTS);
+    expect(load({ goals: [{ ...s.goals[0], targetCents: MAX_STORED_CENTS }] })!.goals[0]!.targetCents).toBe(MAX_STORED_CENTS);
   });
   test('a stored budget above its limit loads clamped to it', () => {
     const m = migrateState(JSON.parse(JSON.stringify({ ...s, profile: { ...s.profile, discretionaryBudgetCents: 50000000 } })))!;
