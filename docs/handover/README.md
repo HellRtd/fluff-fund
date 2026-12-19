@@ -1,12 +1,12 @@
 # Fluff Fund solution document
 
-Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review, updated 17 Dec 2026 at `67bb820`, and updated 17 Dec 2026 at `afcdd5c` after the idle frame loop fix. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
+Written 15 Dec 2026 at commit `1d7c9de`, updated 16 Dec 2026 at `c157fbe` after the architecture conformance fixes and their final review, updated 17 Dec 2026 at `67bb820`, updated 17 Dec 2026 at `afcdd5c` after the idle frame loop fix, and updated 19 Dec 2026 at `aca9442` after the shared fund. A styled version of the 15 Dec text, at `1d7c9de`, is [`index.html`](index.html) in this folder.
 
 ## Overview
 
-Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It runs entirely in the browser, keeps its data in localStorage, and has no backend. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `afcdd5c`.
+Fluff Fund is a single-page personal finance app that saves toward named purchases in Sri Lankan rupees (LKR). It is static files with no server of its own. The fund lives in the owner's Firebase project, in Firestore at `funds/main`, and the owner shares it with one invited person. The code lives at [HellRtd/fluff-fund](https://github.com/HellRtd/fluff-fund) on branch `main`; the code described here is at `aca9442`.
 
-The app is a showcase piece built to Awwwards Site of the Day craft standards. It runs on believable seed data with no setup. Income, fixed costs and the spending ledger are sample data the user cannot edit.
+The app is a showcase piece built to Awwwards Site of the Day craft standards. Its seed data is believable, and the fund starts from it. Income, fixed costs and the spending ledger are sample data the user cannot edit.
 
 | Area | What it does |
 | --- | --- |
@@ -16,14 +16,15 @@ The app is a showcase piece built to Awwwards Site of the Day craft standards. I
 | Cashflow | Routing canvas, leak analyzer, surplus split and savings rules |
 | Overview | Monthly pacing card with optional auto-sweep of the unspent buffer |
 | Vaults | Interest tickers, seals, slide to release a seal |
+| Sign-in and sharing | A Google sign-in gate, an account button that opens the sharing panel, five switches for the invited person, an activity list, an offline bar |
 
 The goals are consistent money math across every module, full persistence, 320 px to 1440 px layouts, and WCAG 2.2 AA in dark and light themes.
 
-Out of scope: bank connections, accounts, a backend, other currencies, editing income or ledger rows, interest inside projections, chart libraries, and deployment.
+Out of scope: bank connections, a server of our own (no Cloud Functions), other currencies, editing income or ledger rows, interest inside projections, chart libraries, and offline use.
 
 ## Getting started
 
-A new developer needs Node 22 (20.19 or newer works with Vite 8) and four commands to see the app at http://localhost:5173.
+A new developer needs Node 22 (20.19 or newer works with Vite 8) and four commands to open the app at http://localhost:5173. Until the owner has set up Firebase, the app shows its not-set-up screen. The owner's 9 setup steps are in [`docs/setup-firebase.md`](../setup-firebase.md).
 
 1. `git clone https://github.com/HellRtd/fluff-fund.git`
 2. `cd fluff-fund`
@@ -33,21 +34,26 @@ A new developer needs Node 22 (20.19 or newer works with Vite 8) and four comman
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite development server on port 5173 |
-| `npm test` | Vitest unit tests, 28 files, 158 tests |
+| `npm test` | Vitest unit tests, 40 files, 345 tests; no emulator needed |
+| `npm run test:emulator` | Starts the Auth and Firestore emulators and runs 73 rules and writer tests; needs Java 25 or later |
+| `npm run build:emulator` | Builds `dist-emulator/` for the emulators on project `demo-fluff-fund` |
+| `npm run check:deploy` | Exits 1 while `firestore.rules` still holds `OWNER_UID_NOT_SET` |
 | `npm run build` | `tsc --noEmit`, then `vite build` into `dist/` |
 | `npm run preview` | Serves `dist/` on http://localhost:4173 |
-| `npm run check:browser -- <outDir>` | `scripts/shoot.mjs`: browser checks against the preview server (Playwright 1.63.0) |
+| `npm run check:browser` | `scripts/shoot.mjs`: browser checks against `dist-emulator/` and the emulators (Playwright 1.63.0). Run `build:emulator` first |
 | `npm run check:contrast` | Contrast table for every colour pair in `src/index.css` |
 | `npm run check:design` | Tokens, type scale, radii and icon strokes against the design system |
 | `npm run check:budget` | First-load JavaScript under 250 kB gzip and no file over 500 kB; run after the build |
 
+The emulators need Java 25 or later (Temurin 25 in CI), because firebase-tools 16.0.1 requires it. In an emulator build, `?as=owner`, `?as=member`, `?as=outsider` or `?as=none` in the URL signs in as a test identity on project `demo-fluff-fund` (Firestore on port 8080, Auth on port 9099).
+
 `shoot.mjs` takes about 15 minutes for a full run. `SHOOT_QUICK=1` runs the 3 minute group CI uses. `SHOOT_FINAL=1`, `SHOOT_T11=1` or `SHOOT_T12=1` run one older group.
 
-The build splits react, motion, gsap and scroll into their own files, so an app release leaves those cached. First load is 236.8 kB gzip, and the build prints no warning.
+The build splits react, motion, gsap and scroll into their own files, so an app release leaves those cached. Firebase Auth and Firestore load in later chunks, behind the sign-in gate. First load is 248.0 kB gzip of 250, the largest later chunk is Firestore at 466.2 kB raw, and the build prints no warning.
 
 ## Architecture
 
-Fluff Fund is a React 19 single-page app built with Vite 8 and TypeScript 7, styled with Tailwind 4. Data moves one way: a component calls a store action, the store settles the new state through the finance engine, and components re-read the model.
+Fluff Fund is a React 19 single-page app built with Vite 8 and TypeScript 7, styled with Tailwind 4. A component calls a store action. The store settles the new state through the finance engine, shows it, and hands the before and after states to the `FundWriter`, which writes them to Firestore. Snapshot listeners bring the other person's change back into the store, and components re-read the model.
 
 ![Every change runs component, store, finance engine, then back to the page](architecture.svg)
 
@@ -55,16 +61,20 @@ The finance engine never imports React, so every money rule is testable in Node.
 
 | Folder | Role |
 | --- | --- |
-| `src/components/` | UI, one folder per page area: header, hero, overview, goals, drawer, cashflow, vaults, ui, effects |
-| `src/state/` | zustand store, actions, toasts, announcements; `clock.ts` (the one clock, `useToday()`, the shared 1 s tick); `model.ts` (one model per data and local day, read by `useModel()`) |
-| `src/lib/` | Pure money, date, projection, routing, tradeoff, pacing, rules, validation, storage and backup functions, and `transitions.ts` (the store's deciding actions), with tests beside them |
+| `src/components/` | UI, one folder per page area: header, hero, overview, goals, drawer, cashflow, vaults, ui, effects, gate, fund |
+| `src/components/gate/` | `Gate` shows the app only while the session is ready; `GateScreen` draws every other status |
+| `src/components/fund/` | The account button, the sharing panel with its switches and Remove, and the activity list |
+| `src/firebase/` | The only code that imports the Firebase SDK: `client.ts`, `auth.ts`, `fund.ts` (listeners), `people.ts` (invites, members, switches), `writer.ts` (transactions), and `config.ts` (the web config, with no SDK import) |
+| `src/state/` | zustand store, actions, toasts, announcements; `session.ts` (sign-in, access, first upload and the gate's status); `fundWriter.ts` and `coalesce.ts` (the writer interface and its 250 ms merge); `clock.ts` (the one clock, `useToday()`, the shared 1 s tick); `model.ts` (one model per data and local day, read by `useModel()`) |
+| `src/lib/` | Pure money, date, projection, routing, tradeoff, pacing, rules, validation, storage and backup functions, `transitions.ts` (the store's deciding actions), `access.ts` (the five switches), `fundDocs.ts` (state to Firestore documents and back), `activity.ts`, `undo.ts` and `firstSignIn.ts`, with tests beside them |
 | `src/motion/` | GSAP setup, intro, opening timeline, scroll moments, Locomotive provider, Framer springs |
 | `src/hooks/` | `useActiveSection`, `useFocusTrap`, `useTheme` |
 | `src/index.css` | Theme tokens, Tailwind import, keyframes |
-| `scripts/` | `shoot.mjs` browser checks, `contrast.mjs` contrast table, `check-design.mjs` design check, `bundle-budget.mjs` first-load budget |
+| `firestore.rules`, `firebase.json` | The security rules and the Hosting and emulator settings. `tests/emulator/` holds the rule and writer tests |
+| `scripts/` | `shoot.mjs` browser checks, `contrast.mjs` contrast table, `check-design.mjs` design check, `bundle-budget.mjs` first-load budget, `emulator-rules.mjs` (the emulator's rules copy and `--check`), `with-preview.mjs` |
 | `.github/workflows/ci.yml` | CI on every push and pull request to `main` |
 
-Runtime libraries: react, react-dom, zustand, framer-motion, gsap with @gsap/react, locomotive-scroll, lucide-react at stroke 1.5, and Fontsource fonts. There is no backend, router or chart library.
+Runtime libraries: react, react-dom, zustand, framer-motion, gsap with @gsap/react, locomotive-scroll, lucide-react at stroke 1.5, and Fontsource fonts. Firebase JS SDK 13 (Auth and Firestore) loads in its own chunks, and firebase-tools 16 runs the emulators and the deploy. There is no router or chart library, and no Cloud Functions.
 
 ## Money model
 
@@ -102,7 +112,29 @@ The whole state passes through `settle()` after each change. It equals `withBudg
 
 ## Data and persistence
 
-State lives in one localStorage key, `fluff-fund/state@1`, as `AppState` version 2. The theme choice is stored apart under `fluff-fund/theme`, so Reset demo data leaves it alone.
+The fund is `AppState` version 2, stored as Firestore documents under `funds/main`. A change reaches the other person's open screen within 2 seconds. The app is online only: while offline every data action is blocked and Firestore never receives a queued write. Local storage keeps `fluff-fund/theme`, the intro flag and `fluff-fund/linked@1`. The old key `fluff-fund/state@1` is read once, at the owner's first sign-in.
+
+| Path | Fields |
+| --- | --- |
+| `funds/main` | `version`, `seededAt`, `profile`, `primaryGoalId`, `redirectedIds`, `autoSweep`, `ownerUid`, `ownerName`, `changeId`, `changedBy` |
+| `funds/main/goals/{id}` | the `Goal` fields, `order`, `changeId` |
+| `funds/main/vaults/{id}` | the `Vault` fields, `order`, `changeId` |
+| `funds/main/ledger/{id}` | the `LedgerItem` fields, `order` |
+| `funds/main/rules/{id}` | the `SavingsRule` fields, `order` |
+| `funds/main/members/{uid}` | `email`, `name`, `switches`, `joinedAt` |
+| `funds/main/invites/{email}` | `email`, `switches`, `invitedAt` |
+| `funds/main/changes/{changeId}` | `by`, `at`, `area`, `kind`, `text`, `deltas`, and `undoes` on an Undo |
+
+- Every write batch sets `funds/main.changeId` to a new id and `changedBy` to the writer's uid. It also creates `changes/{changeId}` in the same batch.
+- `order` is the item's index in its list. Reads sort by `order`, then id.
+- `area` is one of `deposits`, `goals`, `vaults`, `rules`, `backups` or `people`. `kind` is `move`, `spend`, `replace` or `edit`.
+- `deltas` maps `goals/{id}` or `vaults/{id}` to the change in cents, at most 5 entries. A `move` sums to 0.
+- The Undo of a `move` or `spend` is written as `changes/undo-{id}` with the original's deltas negated. Only the original's writer may write it, and a change can be undone once.
+- Change records are never updated or deleted. `at` is the server time.
+- The default switches are Deposits and Goals on, Vaults, Savings rules and Backups off.
+- The owner is named by `ownerUid()` in `firestore.rules`. The rules are the only enforcement of the switches and of the money checks.
+
+The `AppState` fields, as the app holds them:
 
 | `AppState` field | Holds |
 | --- | --- |
@@ -117,13 +149,31 @@ State lives in one localStorage key, `fluff-fund/state@1`, as `AppState` version
 | `autoSweep` | Pacing card switch |
 | `rules` | Savings rules: kind, merchant, label, amount, target vault, enabled, swept ids, moved total |
 
-Saving and loading run through `src/lib/storage.ts`.
+Writing and reading run through these files.
 
-1. The store saves 250 ms after the last change, and again on `pagehide` when a save is pending.
-2. `loadState` parses the key and validates every field of version 2.
-3. A valid version 1 state migrates: the discretionary budget copies the impulse average, `autoSweep` is false, and the 2 seed rules are added.
-4. Anything invalid or unreadable falls back to a fresh seed. A full or blocked store is ignored, and the session keeps working unsaved.
-5. "Download backup" in the footer saves the state as `fluff-fund-backup-YYYY-MM-DD.json` and asks for persistent storage. "Restore backup" reads a file through `parseBackup` in `src/lib/backup.ts`, which runs the same `migrateState` checks, and shows a toast with Undo. A file over 1 MB or of the wrong shape changes nothing.
+1. A store action runs a pure transition, settles the result and shows it at once.
+2. The coalescing `FundWriter` holds writes for one subject until 250 ms pass with no new step. It sends them as one Firestore transaction with one change record. Deposits and rule runs plan again on the server's figures first.
+3. Snapshot listeners pass every document set through `fromDocs` in `src/lib/fundDocs.ts`, then `migrateState`. A valid version 1 state migrates: the discretionary budget copies the impulse average, `autoSweep` is false, and the 2 seed rules are added.
+4. Invalid fund data shows the invalid screen and never loads the seed, because the seed would overwrite shared data.
+5. The session writes outside store actions in three places: the first upload, the choose-local replace and the invalid-screen repair. `App` is not mounted then, and the store holds no fund.
+6. "Download backup" in the footer saves the state as `fluff-fund-backup-YYYY-MM-DD.json` and asks for persistent storage. "Restore backup" reads a file through `parseBackup` in `src/lib/backup.ts`, which runs the same `migrateState` checks, and shows a toast with Undo. A file over 1 MB or of the wrong shape changes nothing.
+
+### Session statuses
+
+`src/state/session.ts` sets one status. The gate shows the app only at `ready`.
+
+| Status | Meaning | Screen |
+| --- | --- | --- |
+| `starting` | Firebase is loading, or a replace is on its way | "Opening your fund." |
+| `signed-out` | No signed-in account | The sign-in screen |
+| `no-access` | The account is neither the owner nor a member or invitee | The no-access screen, with Sign out |
+| `not-set-up` | `FIREBASE_CONFIG` has an empty field | The screen that names `src/firebase/config.ts` |
+| `choose` | The owner's browser holds its own copy and the server has a fund | A choice between the shared fund and this browser's copy |
+| `ready` | The fund is loaded | The app |
+| `invalid` | The fund's data failed validation | The invalid screen, with Restore backup when the Backups switch allows it |
+| `failed` | Loading or a first write failed | The failed screen, with Reload |
+
+The first sign-in of the owner uploads this browser's saved copy, or the seed when it has none, if the server has no fund. A member always opens the server's fund.
 
 | Seed goal | Target | Saved | Monthly allocation | Vault |
 | --- | --- | --- | --- | --- |
@@ -158,9 +208,12 @@ The page runs top to bottom as header, Overview, Purchase targets, Cashflow, Vau
 | Savings rules (Cashflow) | `cashflow/RulesPanel`, `RuleForm` | Skip and round-up rules, Trigger rule now, add or delete a rule, at most 8 rules |
 | Surplus split (Cashflow) | `cashflow/SurplusSplit` | Bar showing how each month's surplus divides across goals |
 | Vaults | `vaults/VaultWall`, `VaultBox`, `InterestTicker`, `SlideToRelease` | Four vaults with live interest. A sealed vault needs a full slide, or a tap or Enter then a confirm, to break its seal |
+| Sign-in gate | `gate/Gate`, `GateScreen` | Shows the app only while the session is `ready`. Every other status shows its screen, so a lost access removes every figure from the page |
+| Account and sharing | `fund/AccountButton`, `FundPanel`, `SharingSection`, `ActivityList` | The round button before New goal opens a panel. The owner invites one person, flips five switches, reads the access sentence, and removes the person. Both people read the activity list |
+| Member limits and offline | `ui/AreaNote`, `ui/OfflineBar`, `hooks/useCan` | A switched-off area shows one note under its header and its controls turn `aria-disabled`. The offline bar shows while offline and every data action is blocked |
 | Shared UI | `ui/Announcer`, `Toasts`, `SkipLink`, `Card`, `SectionHeader`, `effects/NoiseOverlay` | Screen reader announcements, Undo toasts, film grain, pointer spotlight on card borders |
 
-Every money change goes through `src/state/store.ts`, a zustand store. Each action that decides something calls a pure function in `src/lib/transitions.ts`, then commits the result. Actions that move money (quick-fund, redirect, skip rule, round-up sweep) add a toast with Undo. Any later change removes Undo from older toasts, so Undo never reverses a newer change.
+Every money change goes through `src/state/store.ts`, a zustand store. Each action that decides something calls a pure function in `src/lib/transitions.ts`, then commits the result. Actions that move money (quick-fund, redirect, skip rule, round-up sweep) add a toast with Undo. Any later change removes Undo from older toasts, so Undo never reverses a newer change. Undo also refuses when the other person changed the same fields since.
 
 ## Theming and motion
 
@@ -192,7 +245,7 @@ Reduced motion turns off the intro, smooth scroll, scroll effects and the spotli
 
 ## Accessibility
 
-The target is WCAG 2.2 AA in both themes. axe-core reports 0 violations for the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` rule sets, with the drawer closed and open. All 28 colour pairs in `scripts/contrast.mjs` pass.
+The target is WCAG 2.2 AA in both themes. axe-core reports 0 violations for the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` rule sets, with the drawer closed and open. All 30 colour pairs in `scripts/contrast.mjs` pass.
 
 | Mechanism | Where | Criterion |
 | --- | --- | --- |
@@ -211,17 +264,29 @@ One check is still manual: a VoiceOver walk on macOS and iOS. It cannot run in t
 
 ## Testing and quality gates
 
-Seven gates passed at `b152c45`, the last code commit: 158 of 158 unit tests in UTC and in Asia/Colombo, the production build with no warning, `check:budget` at 236.8 kB gzip, `check:contrast`, `check:design`, and the full browser script (all checks passed). CI runs all of them on GitHub, with the browser script's quick group in place of the full run. Run `npm test` and `npm run build` before every commit.
+Eight gates passed at `aca9442`: 344 unit tests passing and 1 skipped in UTC, and 345 of 345 in Asia/Colombo (one test runs only there), 73 of 73 emulator tests, the production build with no warning, `check:budget` at 248.0 kB gzip, `check:contrast`, `check:design`, and the browser script against the emulators. CI runs all of them on GitHub, with the browser script's quick group in place of the full run, and the emulator tests on Java 25. Run `npm test` and `npm run build` before every commit.
 
 | Test file | Tests | Covers |
 | --- | --- | --- |
-| `src/state/store.test.ts` | 20 | Store actions, Undo scope, reset, rule triggers, backup restore, one model run per action |
+| `src/state/store.test.ts` | 73 | Store actions, writes through the writer, Undo scope and refusal, reset, rule triggers, backup restore, one model run per action, snapshots that arrive mid-action |
+| `src/state/session.test.ts` | 35 | Sign-in statuses, first upload, the choice between copies, repair with a backup, access lost |
+| `src/lib/fundDocs.test.ts` | 17 | State to Firestore documents and back, validation, deltas |
+| `src/components/gate/Gate.test.tsx` | 17 | Every gate screen, sign-in and sign-out, the choice, Restore backup |
+| `src/components/fund/FundPanel.test.tsx` | 16 | Invite, switches, Remove, the member's view, Esc and focus |
+| `src/lib/undo.test.ts` | 9 | Undo plans and refusals |
+| `src/lib/access.test.ts` | 7 | Switch names, sentences, email check |
+| `src/lib/activity.test.ts` | 6 | Activity line and time |
+| `src/lib/firstSignIn.test.ts` | 6 | What the first sign-in does with each copy |
+| `src/state/coalesce.test.ts` | 6 | One write per 250 ms pause |
+| `src/components/ui/AreaNote.test.tsx` | 5 | The member's notes, disabled controls, the offline bar |
+| `src/state/fundWriter.test.ts` | 3 | The null writer |
+| `tests/emulator/` | 73 | Security rules and the writer against the Firestore emulator (2 files, run by `npm run test:emulator`) |
 | `src/lib/finance.test.ts` | 12 | Surplus, rates, ETAs, quick-fund draws, funded rules, total interest |
 | `src/lib/transitions.test.ts` | 11 | Primary goal, delete, purchase, redirect trim, goal and rule limits, allocation moves |
 | `scripts/check-design.test.mjs` | 8 | Design check: tokens, type scale, radii, alpha, raw colours, icon stroke |
 | `src/components/vaults/SlideToRelease.test.tsx` | 8 | Slide threshold, spring back, tap and keyboard confirm, a tap after a short touch slide |
 | `src/lib/rules.test.ts` | 7 | Rule matching, round-ups, pending amounts |
-| `src/lib/storage.test.ts` | 7 | Load, save, version 1 migration, corrupt data |
+| `src/lib/storage.test.ts` | 11 | Load, save, version 1 migration, corrupt data, the link flag |
 | `src/lib/backup.test.ts` | 6 | Round trip, version 1, newer version, wrong shape, 1 MB limit, file name |
 | `src/lib/router.test.ts` | 6 | Splits, discretionary range, budget clamp |
 | `src/lib/money.test.ts` | 5 | LKR formatting, signs and compact labels |
@@ -233,7 +298,8 @@ Seven gates passed at `b152c45`, the last code commit: 158 of 158 unit tests in 
 | `src/motion/idleTicker.test.ts` | 8 | The sleep and wake rules: the render leaves the ticker after the still time, a moving frame restarts the count, a wake runs it again, destroy and init after destroy, a fast frame rate |
 | `src/motion/SmoothScroll.test.tsx` | 7 | The Lenis clock resets on a wake after a sleep; `virtual-scroll`, `scroll`, window resize, page size change and `scrollTo` each put the step back on the ticker; unmount removes the resize wake |
 | `src/motion/gsap.test.ts` | 1 | ScrollTrigger queues no empty repaint frame when it registers |
-| `src/Root.test.tsx` | 1 | A throw in App itself shows the root fallback |
+| `src/Root.test.tsx` | 2 | A throw in App itself shows the root fallback; the gate wraps App |
+| `src/components/Footer.test.tsx` | 2 | The Backups gate and the Reset label |
 | `src/state/clock.test.ts` | 5 | Day key, one date per day, midnight change, one shared tick, a new day on wake |
 | `src/lib/dates.test.ts` | 3 | Day-first dates |
 | `src/lib/intro.test.ts` | 3 | When the intro plays, chart marker timing |
@@ -250,10 +316,11 @@ Seven gates passed at `b152c45`, the last code commit: 158 of 158 unit tests in 
 - Horizontal overflow and clipped text checks, also at 400% zoom.
 - axe-core with the WCAG 2.2 AA rule sets in both themes.
 - A walk through the README keyboard map.
-- No network request after load, and a backup download, rejected file and restore.
+- The signed-out gate, the owner's sharing panel by keyboard, the member's limits, the offline bar, and an owner and a member on two pages at once, all against the Auth and Firestore emulators.
+- No request after load to a host other than the emulators, and a backup download, rejected file and restore.
 - Feature checks for each task: routing canvas, tradeoff, pacing, rules, Undo, focus after removal, slide to release.
 
-Three component test files run in happy-dom. The browser script covers the other components.
+Component test files run in happy-dom. The browser script covers the other components.
 
 ## Decisions log
 
@@ -275,12 +342,18 @@ The owner set the direction, and reviewers ruled on details during the build. Ea
 | A later change removes Undo from older toasts | Undo from a stale snapshot reversed newer changes | Final review |
 | Skip button name starts with its visible text | WCAG 2.5.3 label in name | Review |
 | Savings chip overlay renders into `document.body` | A transformed ancestor broke `position: fixed` | Review |
+| One shared fund in the owner's Firebase project, on the free Spark plan | The free plan does not pause after days without use, which ruled out Supabase | Owner |
+| Online only; offline blocks every data action | The owner ruled offline use a non-goal | Owner |
+| The Firestore copy wins over any local copy | The first sign-in asks the owner which copy to keep | Owner |
+| The rules name the owner by Firebase user id | The owner's email stays out of the public repo | Spec |
+| `apis.google.com` and `accounts.google.com` added to P10 on 19 Dec 2026 | Google sign-in does not work without them | Owner |
+| Invalid fund data never loads the seed | The seed would overwrite the shared fund | Spec |
 
 The full ruling list, with costs if wrong, is in the build ledger. That ledger stays local and is not in the repo.
 
 ## Known issues and next steps
 
-No known defects are open at `afcdd5c`. One architecture deviation and five other items remain for the next owner. The bundle warning, the missing CI and the missing backup are fixed.
+No known defects are open at `aca9442`. One architecture deviation and six other items remain for the next owner. The bundle warning, the missing CI, the missing backup and the missing deployment path are fixed.
 
 | Item | Detail | Suggested action |
 | --- | --- | --- |
@@ -289,7 +362,8 @@ No known defects are open at `afcdd5c`. One architecture deviation and five othe
 | Restyle not in the code | The design-system and canvas artifacts show a 16 Dec restyle (Fraunces and Manrope, accent fill `#fb502a`) that `src/index.css` does not hold | Port it, or mark the artifacts as a proposal |
 | Stale branch | `wip/task-3` remains on GitHub; deleting it from the build session was refused | Delete it on GitHub |
 | Empty rollover with seed data | The seed overspends by Rs 30,805 on 10 Dec, so the dashed rollover segment shows nothing | Expected; spending under pace shows it |
-| No deployment | The app runs only from a local build | Host `dist/` on GitHub Pages, Vercel or Netlify |
+| Firebase setup by the owner | The project, the web config in `src/firebase/config.ts` and the owner's id in `firestore.rules` are the owner's to add | Follow [`docs/setup-firebase.md`](../setup-firebase.md), then `npm run check:deploy` and `npx firebase deploy` |
+| Unused storage helpers | `loadState`, `saveState` and `safeLocalStorage` in `src/lib/storage.ts` stay, though the session reads the old copy through `readLocalState` | Remove them when the old key is no longer read |
 
 Income, fixed costs and the ledger are seed data with no editing UI. Real use would need forms for them, which the original spec ruled out of scope.
 
@@ -300,6 +374,9 @@ Every design decision traces back to two specs and one plan in `docs/`.
 | Path | Contents |
 | --- | --- |
 | `README.md` | Features, commands, data notes, full keyboard map |
+| `docs/setup-firebase.md` | The owner's 9 Firebase steps, the invite steps and the emulator commands |
+| `docs/superpowers/specs/2026-12-18-shared-fund-design.md` | The shared fund spec: roles, switches, rules, owner steps |
+| `docs/superpowers/plans/2026-12-18-shared-fund.md` | The shared fund plan, Tasks 1 to 10, with the data contract |
 | `docs/architecture.md` | The 11 principles, each with its check, and the conformance record |
 | `docs/superpowers/plans/2026-12-16-architecture-conformance.md` | The plan that closed deviations 1 to 9 |
 | `docs/design-system/` | Tokens, type scale, components and the rules `check:design` enforces |
@@ -316,6 +393,9 @@ The build ran in 13 steps, one feature commit each, most followed by a fix commi
 
 | Date | Commit | Change |
 | --- | --- | --- |
+| 19 Dec 2026 | `aca9442` | P10 allows the Google sign-in hosts |
+| 19 Dec 2026 | `2aa09de` | Browser checks run against the Firebase emulators (Task 9) |
+| 19 Dec 2026 | `3bae4a4` | The member's limits and the offline bar (Task 8) |
 | 17 Dec 2026 | `9ca65e7`, `595c2bc`, `afcdd5c` | Deviation 12 closed: a GSAP patch removes ScrollTrigger's empty frame loop, and the Lenis render sleeps after 500 ms still; `shoot.mjs` counts frame callbacks on an idle page |
 | 17 Dec 2026 | `67bb820` | ScrollTrigger's 250 ms poll stopped; `shoot.mjs` counts interval fires on an idle page (architecture deviation 11) |
 | 17 Dec 2026 | `437bd8a` | CI actions moved to v7, which runs on Node 24 |

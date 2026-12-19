@@ -30,6 +30,100 @@ To change the system, edit `tokens.json` and `src/index.css` in the same commit,
 - Every reversible change gets a toast with Undo. Toast text states the change in the past tense.
 - Field errors say what to enter: "Enter a price above Rs 0." "Choose a merchant for a skip rule."
 - Dates read `14 Mar 2027`, or `14 March 2027` in sentences. Durations count days: "12 days sooner".
+- Copy that names the other person says "The owner" or the person's name. A refusal says what to do next, or which switch is off.
+
+### Shared fund copy
+
+These strings are exact. Each comes from the source file named in its heading.
+
+**Sign-in gate** (`src/components/gate/GateScreen.tsx`). The sentence sits under the wordmark.
+
+| Status | Sentence | Controls |
+|---|---|---|
+| starting | "Opening your fund." | none |
+| signed-out | "Sign in to see the same fund on every device." | "Sign in with Google" |
+| no-access | "This Google account has no access to a fund. Ask the owner to invite you." | "Sign out" |
+| not-set-up | "Fluff Fund is not connected to Firebase yet. The owner adds the project settings to `src/firebase/config.ts`." | none |
+| invalid | "The fund's data could not be read. Restore a backup to repair it." | "Restore backup" when allowed, "Sign out" |
+| failed | "The fund could not be loaded. Check your connection and reload." | "Reload" |
+| choose | "This browser holds its own copy. Which one should the fund keep?" | "Keep the shared fund" and "Use this browser's copy", each over a line such as `5 goals, Rs 7,947,000 saved` |
+
+A choice line reads "1 goal" in the singular and "N goals" otherwise.
+
+**Account button and panel** (`src/components/fund/`).
+
+| Where | Copy |
+|---|---|
+| Account button label | "Sharing and activity" for the owner, "Activity" for the member |
+| Panel title | "Sharing" for the owner, "Activity" for the member |
+| Panel close | "Close" |
+| Panel footer | "Signed in as {email}" and "Sign out" |
+| Invite field | "Email of the person to invite", button "Invite" |
+| Invite error | "Enter an email address, like name@example.com." |
+| Invited | "{email} is invited. They sign in with this Google account to join." |
+| Joined | "{name} joined on 18 Dec 2026." or "{name} joined." |
+| Switch labels | "Deposits", "Goals", "Vaults", "Savings rules", "Backups" |
+| Switch descriptions | "Add money to goals." "Change goals." "Change vault seals." "Change savings rules." "Restore backups." |
+| Access sentence | "{name} can add money to goals and change goals. {name} cannot change vault seals, change savings rules or restore backups." |
+| All switches off | "{name} can see the fund and change nothing." |
+| Remove | "Remove {name}", armed "Click again to remove", toast "{name} removed." |
+| Cancel an invite | "Cancel invite", armed "Click again to remove", toast "Invite cancelled." |
+| Activity, empty | "No changes yet. Changes either of you make appear here." |
+| Activity row | "You added Rs 5,000 to Leica Q3." The other person's name replaces "You", and "Someone" stands for a removed person |
+| Activity time | "Just now" while the server time is pending, `10:42` today, `17 Dec` on an earlier day |
+| Reset, armed | "Click again to reset for both of you" |
+
+**Limits and offline** (`src/lib/access.ts`, `src/components/ui/AreaNote.tsx`, `src/components/ui/OfflineBar.tsx`, `src/state/store.ts`).
+
+| Where | Copy |
+|---|---|
+| Area note | "The owner has turned off deposits." "…goal changes." "…vault changes." "…savings rule changes." "…backup restores." |
+| Offline bar and announcement | "Offline. Changes are paused until you reconnect." |
+| Write refused, member | "Not saved. The owner has turned off vault changes." The phrase follows the area |
+| Write refused, owner | "Not saved. The server refused the change." |
+| Connection dropped | "Not saved. Check your connection." |
+| Write failed | "Not saved. Check your connection and try again." |
+| Deposit refused | "Not added. The vaults no longer hold Rs 5,000 to spend." |
+| Deposit capped | "Added Rs 3,000 to Leica Q3, all it still needed." |
+| Undo refused | "Undo is not possible. {name} changed this since." It reads "It changed in another window since." when the same person changed it, and "The other person" stands for an unknown name |
+| Undo done | "Undone." |
+
+**Activity phrases** (`src/state/store.ts`). A phrase follows the person's name and ends with a period.
+
+| Action | Phrase |
+|---|---|
+| quickFund | "added Rs 5,000 to Leica Q3." |
+| setPrimary | "made Leica Q3 the primary focus." "cleared the primary focus." |
+| setAllocation | "set Leica Q3 to Rs 40,000 a month." |
+| setDiscretionaryBudget | "set the spending budget to Rs 95,000 a month." |
+| restoreAllocations | "restored the allocations." |
+| assignUnassigned | "assigned Rs 2,000 a month to Leica Q3." |
+| rebalance | "moved Rs 25,000 a month from Reserve to Leica Q3." |
+| setAutoSweep | "turned auto-sweep on." "turned auto-sweep off." |
+| addGoal | "added the goal Leica Q3 Camera." |
+| deleteGoal | "deleted Leica Q3." |
+| markPurchased | "marked Leica Q3 purchased." |
+| toggleRedirect | "redirected Wine Club to the primary focus." "stopped redirecting Wine Club." |
+| sealVault, unsealVault | "sealed Money Market Fund." "broke the seal on Treasury Bill Ladder." |
+| triggerRule | "ran Skip coffee: Rs 1,200 moved to Leica Q3." |
+| addRule, toggleRule, deleteRule | "added the rule Skip coffee." "turned Skip coffee on." "deleted the rule Skip coffee." |
+| restoreBackup | "restored a backup." |
+| resetDemo | "reset the fund to demo data." |
+| undo | "undid a change (added Rs 5,000 to Leica Q3)." |
+
+## Components added for the shared fund
+
+Each uses existing tokens and classes. None adds a token.
+
+- **Sign-in gate.** A full-page `main` on `canvas`, in place of the app until the fund is ready. It holds the wordmark in Instrument Serif at 64 px italic over a 1 px `accent` rule, one sentence in `muted` at 16 px and its controls. "Sign in with Google" is the one glowing button: `accent-fill`, 52 px high, with a Lucide `LogIn` icon at 18 px. Other buttons are 44 px high, filled in `accent-fill` or outlined in `control`.
+- **Choice buttons.** Two 104 px tall cards on `surface` with a `control` border at 20 px radius. The border turns `accent` on hover. The figures sit in JetBrains Mono at 13 px.
+- **Account button.** A 44 px round button with a `control` border, in the header before "New goal". It shows the person's initial in Instrument Serif at 22 px. Its label is in the copy table.
+- **Sharing panel.** A dialog on the allocator drawer's shell: a 480 px drawer from the right at 768 px and up, a bottom sheet below. It is 24 px round on its free corners, on `surface` with a `fg/8` hairline, over the `scrim`. The title is Instrument Serif at 34 px (26 px below 768 px). It traps focus, closes on Esc and returns focus to the account button.
+- **Switch rows.** One row per area, each with a `fg/8` hairline above. The label is 14 px semibold `ink` and the description 13 px `muted`. The switch is a 44 px target around a 44 by 24 px track. On, the track is `accent-fill` with an `on-accent` knob. Off, the track has a `control` rim and a `muted` knob. The access sentence sits below in a `plate` well at 14 px.
+- **Remove.** A 44 px outline pill. Armed, its border and text turn `accent` and it reads "Click again to remove". It stays armed until focus leaves or Esc, with no timer.
+- **Activity list.** Rows of 14 px `ink` text with the time in JetBrains Mono at 13 px `muted`, each over a `fg/8` hairline.
+- **Area note.** One 13 px `muted` line under a section header while the owner has switched that area off for the member. A blocked control keeps its label and sets `aria-disabled` with `border-fg/15` and `text-muted`. It stays in the tab order, and pressing it announces the reason.
+- **Offline bar.** A fully round pill, sticky under the header, on `glass` with a `fg/8` border and a backdrop blur, centred 13 px `ink` text. The store's live region announces it, so the bar has no role of its own.
 
 ## Colour
 
@@ -117,6 +211,6 @@ These are in `scripts/design-baseline.json` and may only shrink:
 
 ## Not synced
 
-- The 5 components here are static renditions styled with the app's compiled stylesheet. App components read the store, so they are not bundled.
+- The 5 components here, and the shared fund components above, are static renditions styled with the app's compiled stylesheet. App components read the store, so they are not bundled.
 - There is no logo file. The wordmark is "Fluff Fund" set in Instrument Serif.
 - The canvas comp holds 5 colours the code never shipped: `#D4AF37`, `#836610`, `#C9CCD2`, `#3B3F47` and `#F7F7F9`. They are out of the system.

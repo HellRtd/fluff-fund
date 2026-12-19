@@ -96,9 +96,22 @@ in Node tests without React. The Firestore copy wins over any local copy (owner,
 `FundWriter` turns the difference between two states into Firestore
 writes, so the named actions stay the only source of change.
 
-**Model.** `quickFund`: `planDeposit` decides, `applyDeposit` applies,
-`commitWithToast` settles, toasts and saves. `triggerRule` with `planTrigger`
-has the same shape.
+**Model.** `quickFund`: `planDeposit` decides and `applyDeposit` applies. The
+store settles the result, shows it with its toast and hands it to the writer.
+`transact` then runs the same plan again on the server's figures, inside a
+Firestore transaction (`src/firebase/writer.ts`). `triggerRule` with
+`planTrigger` has the same shape. Edits such as `setAllocation` and
+`setDiscretionaryBudget` call `commit` instead. The coalescing `FundWriter`
+(`src/state/fundWriter.ts`, `src/state/coalesce.ts`) holds the commits of one
+subject until 250 ms pass with no new step. It then sends them as one
+transaction with one change record, so a drag makes one write and one activity
+entry.
+
+**Writes outside store actions.** The session (`src/state/session.ts`) writes
+in three places: the first upload, the choose-local replace and the
+invalid-screen repair. This is accepted. `App` is not mounted and the store
+holds no fund before the session is ready, so no component can reach these
+writes.
 
 **Check.** Each action in `store.ts` that decides something reads as plan,
 apply, commit. A decision made inside the store is a deviation.
@@ -329,9 +342,10 @@ commit or doc that makes the claim.
 **Why.** Every gate runs by hand today, and a full `shoot.mjs` run takes over 10
 minutes, so a skipped run goes unnoticed.
 
-**Model.** `.github/workflows/ci.yml`: 132 tests in UTC and Asia/Colombo, the
-build, `check:budget`, `check:contrast`, `check:design` and the browser script's
-quick group, on every push to `main`.
+**Model.** `.github/workflows/ci.yml`: 345 unit tests in UTC and Asia/Colombo (one test runs only in Asia/Colombo),
+73 emulator tests on Java 25 (`npm run test:emulator`), the build,
+`check:budget`, `check:contrast`, `check:design` and the browser script's quick
+group against the emulators, on every push to `main`.
 
 **Check.** The GitHub Actions run for the commit is green.
 
@@ -378,6 +392,27 @@ gains what it needs.
 | Own server | Upkeep for two users | The user count grows |
 | Offline-first sync | Offline use is a non-goal | The owner wants offline use |
 | Framer Motion's `LazyMotion` with `m` components | Converting every `motion.*` element touches most components, and the budget holds without it | First-load JavaScript nears 250 kB gzip |
+
+## Conformance on 2026-12-19, after the shared fund
+
+Read from the code at `aca9442`, after Tasks 1 to 9 of
+[the shared fund plan](superpowers/plans/2026-12-18-shared-fund.md) and the P10
+host change of 19 Dec 2026. ✓ follows, ~ partly. The 16 Dec tables below are
+the earlier record.
+
+| Principle | Status | Evidence |
+|---|---|---|
+| P1 Money has one source | ~ | Deviation 10 stays open. Every change record carries integer-cent deltas (`moneyDeltas` in `src/lib/fundDocs.ts`), and the activity text uses `formatMoney` |
+| P2 One write path | ✓ | Store actions run pure transitions, then write through the coalescing `FundWriter` (250 ms quiet period) as Firestore transactions. `store.test.ts` has 73 tests and `coalesce.test.ts` 6. The session's 3 writes outside actions are accepted, as P2 states |
+| P3 Derived once, one clock | ✓ | `new Date()` and `Date.now()` appear only in `src/state/clock.ts`. The activity list reads `useToday()`, and the server stamps change times. 344 tests pass and 1 skips in UTC, and 345 pass in Asia/Colombo |
+| P4 Stored data is untrusted | ✓ | Every snapshot passes `fromDocs` then `migrateState` (`fundDocs.test.ts`, 17 tests). Invalid data shows the invalid screen and loads no seed (`Gate.test.tsx`, 17 tests). `session.test.ts` has 35 tests |
+| P5 Motion is presentation only | ✓ | Unchanged. The sharing panel and its switches use Framer Motion alone |
+| P6 Idle means idle | ✓ | 0 interval fires and 0 frame callbacks in 3 s with live figures paused, Firebase Auth and Firestore included. Firestore's own 45 s timers are listed in P6 |
+| P7 Reachable, announced, reversible | ~ | The account button, panel, switches and Remove are in the keyboard map and the browser walk. Switch changes are announced. Undo refuses when the other person changed the fields. The VoiceOver walk stays with the owner |
+| P8 Failure has a designed screen | ✓ | Every session status has a gate screen (`Gate.test.tsx`). Offline shows the bar, and a refused or failed write shows a toast and restores the server's figures |
+| P9 First load has a budget | ✓ | 248.0 kB gzip of 250, up from 236.8. The largest later chunk is Firestore at 466.2 kB raw. Auth is 108.9 kB raw. `check:budget` passes |
+| P10 Data goes only to the owner's Firebase project | ✓ | The hosts are listed in P10, with the 19 Dec 2026 measurements. The browser check fails any request after load to a host outside the emulators |
+| P11 Measured and gated | ✓ | CI runs the emulator tests on Java 25 and the quick browser group against the emulators. The run for `2aa09de` passed. The run for `aca9442` had not finished when this table was read |
 
 ## Conformance on 2026-12-16, after the fixes
 
@@ -529,3 +564,4 @@ after midnight), 9 (keeps the rest from slipping), 8, 2, 6, 5, 1.
 | Build plan, Tasks 1 to 12 | [superpowers/plans/2026-12-10-fluff-fund.md](superpowers/plans/2026-12-10-fluff-fund.md) |
 | Accessibility audit and contrast table | [design/accessibility-audit.md](design/accessibility-audit.md) |
 | Keyboard map and commands | [../README.md](../README.md) |
+| The owner's Firebase setup, in 9 steps | [setup-firebase.md](setup-firebase.md) |
