@@ -7,6 +7,7 @@ import { AREAS, DEFAULT_SWITCHES, type Area, type Switches } from '../../src/lib
 import { applyDeposit, planDeposit } from '../../src/lib/finance';
 import { planTrigger } from '../../src/lib/rules';
 import { createSeedState } from '../../src/lib/seed';
+import { MAX_STORED_CENTS } from '../../src/lib/storage';
 import {
   createGoal,
   createRule,
@@ -252,6 +253,16 @@ describe('the switches', () => {
     await assertFails(batchFor(member, seed, income, meta).commit());
     const budget = { ...seed, profile: { ...seed.profile, discretionaryBudgetCents: 9000000 } };
     await assertSucceeds(batchFor(member, seed, budget, meta).commit());
+  });
+
+  test('the member with Goals on cannot write cents above MAX_STORED_CENTS, and may write the bound', async () => {
+    const meta: Meta = { area: 'goals', kind: 'edit', text: 'set Leica Q3 to Rs 10,000,000,000.' };
+    const over = MAX_STORED_CENTS + 1;
+    await assertFails(batchFor(member, seed, withGoal(seed, 'leica', { targetCents: over }), meta).commit());
+    await assertFails(batchFor(member, seed, withGoal(seed, 'leica', { allocationCents: over }), meta).commit());
+    const budget = { ...seed, profile: { ...seed.profile, discretionaryBudgetCents: over } };
+    await assertFails(batchFor(member, seed, budget, meta).commit());
+    await assertSucceeds(batchFor(member, seed, withGoal(seed, 'leica', { targetCents: MAX_STORED_CENTS }), meta).commit());
   });
 
   test('the member seals a vault with Vaults on, and is refused with it off', async () => {

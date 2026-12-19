@@ -10,8 +10,15 @@ type Rec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
-/** Every stored amount is a whole, non-negative number of cents. */
-const isCents = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+/**
+ * The largest stored amount, Rs 10,000,000,000. `isCents` in firestore.rules holds the same bound, so a
+ * value the rules accept always loads here, and every sum of stored cents stays a safe integer.
+ */
+export const MAX_STORED_CENTS = 1_000_000_000_000;
+
+/** Every stored amount is a whole number of cents from 0 to MAX_STORED_CENTS. */
+const isCents = (v: unknown): v is number =>
+  Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= MAX_STORED_CENTS;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isStrOrNull = (v: unknown) => v === null || isStr(v);

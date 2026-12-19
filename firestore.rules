@@ -137,9 +137,10 @@ service cloud.firestore {
         || (delta == c.deltas.get(key, 0) && (delta == 0 || after == null || after.get('changeId', null) == id));
     }
 
-    // ---- Shapes: the Data contract's fields, with integer cents never below 0 ----
+    // ---- Shapes: the Data contract's fields, with integer cents from 0 to Rs 10,000,000,000 ----
 
-    function isCents(v) { return v is int && v >= 0; }
+    // MAX_STORED_CENTS in src/lib/storage.ts holds the same bound, so every value written here loads.
+    function isCents(v) { return v is int && v >= 0 && v <= 1000000000000; }
     function isOrder(v) { return v is int && v >= 0; }
     function isStringOrNull(v) { return v == null || v is string; }
 

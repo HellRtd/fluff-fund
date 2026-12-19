@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { createSeedState } from './seed';
-import { isLinked, LINKED_KEY, loadState, markLinked, migrateState, readLocalState, saveState, STORAGE_KEY } from './storage';
+import {
+  isLinked,
+  LINKED_KEY,
+  loadState,
+  markLinked,
+  MAX_STORED_CENTS,
+  migrateState,
+  readLocalState,
+  saveState,
+  STORAGE_KEY,
+} from './storage';
 
 const now = new Date('2026-12-10T09:00:00Z');
 const s = createSeedState(now);
@@ -65,6 +75,15 @@ describe('storage', () => {
     expect(bad({ profile: { ...s.profile, discretionaryBudgetCents: -5000000 } })).toBeNull();
     expect(bad({ goals: [{ ...s.goals[0], savedCents: -1 }] })).toBeNull();
     expect(bad({ rules: { 0: s.rules[0] } })).toBeNull();
+  });
+  test('rejects cents above MAX_STORED_CENTS, the bound firestore.rules holds, and accepts the bound', () => {
+    const load = (patch: object) => migrateState(JSON.parse(JSON.stringify({ ...s, ...patch })));
+    expect(MAX_STORED_CENTS).toBe(1_000_000_000_000);
+    expect(load({ goals: [{ ...s.goals[0], targetCents: MAX_STORED_CENTS + 1 }] })).toBeNull();
+    expect(load({ goals: [{ ...s.goals[0], allocationCents: MAX_STORED_CENTS + 1 }] })).toBeNull();
+    expect(load({ vaults: [{ ...s.vaults[0], freeCashCents: MAX_STORED_CENTS + 1 }] })).toBeNull();
+    expect(load({ profile: { ...s.profile, netIncomeCents: MAX_STORED_CENTS + 1 } })).toBeNull();
+    expect(load({ goals: [{ ...s.goals[0], targetCents: MAX_STORED_CENTS }] })!.goals[0].targetCents).toBe(MAX_STORED_CENTS);
   });
   test('a stored budget above its limit loads clamped to it', () => {
     const m = migrateState(JSON.parse(JSON.stringify({ ...s, profile: { ...s.profile, discretionaryBudgetCents: 50000000 } })))!;
