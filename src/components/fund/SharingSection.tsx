@@ -194,22 +194,29 @@ function PersonControls({ shared, onRemoved }: { shared: Shared; onRemoved(): vo
   // A flip shows at once. It stays until the server's switches match it, or goes when the write fails.
   const [pending, setPending] = useState<{ switches: Switches; landed: boolean } | null>(null);
   const flips = useRef(0);
+  /** The newest write still out. Each flip's write waits for it, so the server takes flips in click order. */
+  const queue = useRef<Promise<boolean> | null>(null);
   const shown = pending?.switches ?? shared.switches;
 
   useEffect(() => {
     if (pending?.landed && sameSwitches(pending.switches, shared.switches)) setPending(null);
   }, [pending, shared.switches]);
 
-  const flip = async (area: Area) => {
+  const flip = (area: Area) => {
     const next = { ...shown, [area]: !shown[area] };
     const mine = ++flips.current;
     setPending({ switches: next, landed: false });
     // The store's one live region reads the new access back (P7).
     appStore.getState().announce(accessSentence(shared.name, next));
-    const ok = await setPersonSwitches(shared.target, next);
-    // A later flip owns the pending switches.
-    if (mine !== flips.current) return;
-    setPending(ok ? { switches: next, landed: true } : null);
+    const send = () => setPersonSwitches(shared.target, next);
+    const write = queue.current ? queue.current.then(send, send) : send();
+    queue.current = write;
+    void write.then((ok) => {
+      if (queue.current === write) queue.current = null;
+      // A later flip owns the pending switches. Once the newest write lands, the server's switches show.
+      if (mine !== flips.current) return;
+      setPending(ok ? { switches: next, landed: true } : null);
+    });
   };
 
   return (
@@ -230,7 +237,7 @@ function PersonControls({ shared, onRemoved }: { shared: Shared; onRemoved(): vo
               on={shown[area]}
               labelledBy={`${uid}-${area}`}
               describedBy={`${uid}-${area}-desc`}
-              onToggle={() => void flip(area)}
+              onToggle={() => flip(area)}
             />
           </li>
         ))}

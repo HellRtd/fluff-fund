@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SignedIn } from '../../firebase/auth';
 import type { ActivityEntry, People } from '../../firebase/people';
-import { DEFAULT_SWITCHES } from '../../lib/access';
+import { DEFAULT_SWITCHES, type Switches } from '../../lib/access';
 import { setNowForTests } from '../../state/clock';
 import { invitePerson, removePerson, setPersonSwitches, signOut } from '../../state/session';
 import { appStore } from '../../state/store';
@@ -184,6 +184,32 @@ describe('the sharing panel', () => {
     // The server's copy then carries the change.
     feed({ people: { ...joined, members: [{ ...sam, switches: { ...DEFAULT_SWITCHES, vaults: true } }] } });
     expect(switches()[2]!.getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('two quick flips send one write at a time in click order, and the panel ends on the last write', async () => {
+    const writes: { switches: Switches; resolve(ok: boolean): void }[] = [];
+    const held = (_target: unknown, next: Switches) => new Promise<boolean>((resolve) => writes.push({ switches: next, resolve }));
+    vi.mocked(setPersonSwitches).mockImplementationOnce(held).mockImplementationOnce(held);
+    const checked = () => switches().map((s) => s.getAttribute('aria-checked'));
+    const serverHolds = (next: Switches) => feed({ people: { ...joined, members: [{ ...sam, switches: next }] } });
+    const first = { ...DEFAULT_SWITCHES, vaults: true };
+    const last = { ...first, rules: true };
+    render(OWNER);
+    open();
+    click(switches()[2]);
+    click(switches()[3]);
+    // The second flip waits behind the first write.
+    expect(setPersonSwitches).toHaveBeenCalledTimes(1);
+    expect(writes[0]!.switches).toEqual(first);
+    await act(async () => writes[0]!.resolve(true));
+    serverHolds(first);
+    expect(setPersonSwitches).toHaveBeenCalledTimes(2);
+    expect(writes[1]!.switches).toEqual(last);
+    expect(checked()).toEqual(['true', 'true', 'true', 'true', 'false']);
+    await act(async () => writes[1]!.resolve(true));
+    serverHolds(last);
+    expect(checked()).toEqual(['true', 'true', 'true', 'true', 'false']);
+    expect(sentence()).toBe('Sam can add money to goals, change goals, change vault seals and change savings rules. Sam cannot restore backups.');
   });
 
   test('a flip the server refuses switches back', async () => {
