@@ -285,6 +285,12 @@ the commit message that adds it.
 - `identitytoolkit.googleapis.com`
 - `securetoken.googleapis.com`
 - the project's `firebaseapp.com` auth domain, for the Google sign-in popup.
+- `apis.google.com`, where Firebase Auth's `signInWithPopup` loads the script
+  that talks to the sign-in popup.
+- `accounts.google.com`, the Google sign-in page inside the popup.
+
+The owner added the last two hosts on 19 Dec 2026, because Google sign-in does
+not work without them.
 
 There is no analytics and no error reporting service. No remote fonts or
 images load. Fonts ship with the build through Fontsource. Errors caught by P8's
