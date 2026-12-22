@@ -345,13 +345,28 @@ export async function repairWithBackup(backup: AppState): Promise<void> {
   await account?.repair(backup);
 }
 
-/** Opens the Google sign-in popup. A closed or blocked popup leaves the sign-in screen as it was. */
-export async function signInWithGoogle(): Promise<void> {
+/**
+ * The sign-in gate's sentence for a sign-in that did not finish, or null when the person closed the
+ * popup or opened a second one, which needs no word (P8).
+ */
+export function signInFailure(error: unknown): string | null {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return null;
+  if (code === 'auth/popup-blocked') return 'Sign-in did not finish. Allow pop-ups for this site, then try again.';
+  return 'Sign-in did not finish. Check your connection and try again.';
+}
+
+/**
+ * Opens the Google sign-in popup. Resolves null when the sign-in finished or the person closed the
+ * popup, else the sentence the gate shows under the button.
+ */
+export async function signInWithGoogle(): Promise<string | null> {
   try {
     const auth = await import('../firebase/auth');
     await auth.signInWithGoogle();
-  } catch {
-    // The person closed the popup, or the browser blocked it; the button stays.
+    return null;
+  } catch (error) {
+    return signInFailure(error);
   }
 }
 

@@ -7,6 +7,7 @@ import { serializeBackup } from '../../lib/backup';
 import { fundSummary } from '../../lib/fundDocs';
 import { formatMoney } from '../../lib/money';
 import { createSeedState } from '../../lib/seed';
+import { signInWithGoogle as popupSignIn } from '../../firebase/auth';
 import { chooseCopy, repairWithBackup, signInWithGoogle, signOut, startSession, type Choice } from '../../state/session';
 import { appStore, useApp, type SessionStatus } from '../../state/store';
 import { useContext } from 'react';
@@ -16,16 +17,20 @@ import { AfterGate, Gate } from './Gate';
 
 const fake = vi.hoisted(() => ({ choice: null as Choice | null, stopped: 0 }));
 
-vi.mock('../../state/session', () => ({
+// The session's own signInWithGoogle runs, so its sentences for each Firebase error code are under test.
+vi.mock('../../state/session', async (importOriginal) => ({
   startSession: vi.fn(() => () => {
     fake.stopped += 1;
   }),
-  signInWithGoogle: vi.fn(() => Promise.resolve()),
+  signInWithGoogle: vi.fn((await importOriginal<typeof import('../../state/session')>()).signInWithGoogle),
   signOut: vi.fn(() => Promise.resolve()),
   chooseCopy: vi.fn(() => Promise.resolve()),
   repairWithBackup: vi.fn(() => Promise.resolve()),
   useChoice: () => fake.choice,
 }));
+
+// The popup sign-in. It resolves unless a test makes it fail with a Firebase error code.
+vi.mock('../../firebase/auth', () => ({ signInWithGoogle: vi.fn(() => Promise.resolve()) }));
 
 const seed = createSeedState(new Date('2026-12-18T09:00:00Z'));
 const local = { ...seed, goals: seed.goals.slice(0, 2) };
@@ -49,6 +54,7 @@ beforeEach(() => {
   fake.stopped = 0;
   vi.mocked(startSession).mockClear();
   vi.mocked(signInWithGoogle).mockClear();
+  vi.mocked(popupSignIn).mockClear();
   vi.mocked(signOut).mockClear();
   vi.mocked(chooseCopy).mockClear();
   vi.mocked(repairWithBackup).mockClear();
@@ -200,6 +206,48 @@ describe('the gate', () => {
     });
     expect(repairWithBackup).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('That file is not a Fluff Fund backup. Nothing changed.');
+  });
+
+  describe('a sign-in that does not finish', () => {
+    const failWith = (code: string) => vi.mocked(popupSignIn).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    const alert = () => container.querySelector('[role="alert"]');
+    /** Presses Sign in with Google and lets the session's import and the popup settle. */
+    const signIn = () =>
+      act(async () => {
+        button('Sign in with Google')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+    test('a blocked popup says to allow pop-ups in a 13 px alert under the button, and the next press clears it', async () => {
+      show('signed-out');
+      failWith('auth/popup-blocked');
+      await signIn();
+      expect(alert()?.tagName).toBe('P');
+      expect(alert()?.textContent).toBe('Sign-in did not finish. Allow pop-ups for this site, then try again.');
+      expect(alert()?.className).toContain('text-[13px]');
+      expect(alert()?.querySelector('svg.lucide-circle-alert')?.getAttribute('stroke-width')).toBe('1.5');
+      expect(button('Sign in with Google')!.compareDocumentPosition(alert()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      vi.mocked(popupSignIn).mockReturnValueOnce(new Promise(() => {}));
+      await signIn();
+      expect(alert()).toBeNull();
+    });
+
+    test('a network failure says to check the connection', async () => {
+      show('signed-out');
+      failWith('auth/network-request-failed');
+      await signIn();
+      expect(alert()?.textContent).toBe('Sign-in did not finish. Check your connection and try again.');
+    });
+
+    test('closing the popup, or a second popup replacing it, says nothing', async () => {
+      show('signed-out');
+      for (const code of ['auth/popup-closed-by-user', 'auth/cancelled-popup-request']) {
+        failWith(code);
+        await signIn();
+        expect(alert(), code).toBeNull();
+      }
+      expect(popupSignIn).toHaveBeenCalledTimes(2);
+    });
   });
 
   test('the gate starts the session once and stops it when it unmounts', () => {

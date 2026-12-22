@@ -492,8 +492,8 @@ describe('the session', () => {
   });
 
   test('sign-in and sign-out go through Firebase Auth; a closed popup is not an error', async () => {
-    fb.signInWithGoogle.mockRejectedValueOnce(new Error('auth/popup-closed-by-user'));
-    await expect(session.signInWithGoogle()).resolves.toBeUndefined();
+    fb.signInWithGoogle.mockRejectedValueOnce(Object.assign(new Error('Firebase: Error (auth/popup-closed-by-user).'), { code: 'auth/popup-closed-by-user' }));
+    await expect(session.signInWithGoogle()).resolves.toBeNull();
     expect(fb.signInWithGoogle).toHaveBeenCalledTimes(1);
     await session.signOut();
     expect(fb.signOutUser).toHaveBeenCalledTimes(1);

@@ -17,6 +17,8 @@ export function Gate({ children }: { children: ReactNode }) {
   const choice = useChoice();
   const [screened, setScreened] = useState(status !== 'ready');
   if (status !== 'ready' && !screened) setScreened(true);
+  // The last press's sentence when the sign-in did not finish. The next press clears it.
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   useEffect(() => startSession(), []);
 
@@ -26,7 +28,11 @@ export function Gate({ children }: { children: ReactNode }) {
       status={status}
       choice={choice}
       canRestore={canRestore}
-      onSignIn={() => void signInWithGoogle()}
+      signInError={signInError}
+      onSignIn={() => {
+        setSignInError(null);
+        void signInWithGoogle().then(setSignInError);
+      }}
       onSignOut={() => void signOut()}
       onChoose={(which) => void chooseCopy(which)}
       onRestore={(backup) => void repairWithBackup(backup)}

@@ -1,4 +1,4 @@
-import { LogIn } from 'lucide-react';
+import { CircleAlert, LogIn } from 'lucide-react';
 import { formatMoney } from '../../lib/money';
 import type { AppState } from '../../lib/types';
 import type { Choice, FundSummary } from '../../state/session';
@@ -22,6 +22,8 @@ export interface GateScreenProps {
   choice: Choice | null;
   /** True when the signed-in person may restore a backup. */
   canRestore: boolean;
+  /** The sentence for a sign-in that did not finish, shown under the button while signed out. */
+  signInError: string | null;
   onSignIn(): void;
   onSignOut(): void;
   onChoose(which: 'server' | 'local'): void;
@@ -41,7 +43,7 @@ function ChoiceButton({ label, summary, onClick }: { label: string; summary: Fun
   );
 }
 
-function Body({ status, choice, canRestore, onSignIn, onSignOut, onChoose, onRestore }: GateScreenProps) {
+function Body({ status, choice, canRestore, signInError, onSignIn, onSignOut, onChoose, onRestore }: GateScreenProps) {
   switch (status) {
     case 'starting':
       return (
@@ -61,6 +63,12 @@ function Body({ status, choice, canRestore, onSignIn, onSignOut, onChoose, onRes
             Sign in with Google
             <LogIn size={18} strokeWidth={1.5} aria-hidden="true" />
           </button>
+          {signInError && (
+            <p role="alert" className="m-0 mt-4 flex items-center gap-2 text-[13px] leading-[1.5] text-ink">
+              <CircleAlert size={16} strokeWidth={1.5} aria-hidden="true" className="flex-none" />
+              {signInError}
+            </p>
+          )}
         </>
       );
     case 'no-access':

@@ -42,6 +42,8 @@ These strings are exact. Each comes from the source file named in its heading.
 |---|---|---|
 | starting | "Opening your fund." | none |
 | signed-out | "Sign in to see the same fund on every device." | "Sign in with Google" |
+| signed-out, popup blocked | "Sign in to see the same fund on every device." | "Sign in with Google", then the alert "Sign-in did not finish. Allow pop-ups for this site, then try again." |
+| signed-out, sign-in failed | "Sign in to see the same fund on every device." | "Sign in with Google", then the alert "Sign-in did not finish. Check your connection and try again." |
 | no-access | "This Google account has no access to a fund. Ask the owner to invite you." | "Sign out" |
 | not-set-up | "Fluff Fund is not connected to Firebase yet. The owner adds the project settings to `src/firebase/config.ts`." | none |
 | invalid | "The fund's data could not be read. Restore a backup to repair it." | "Restore backup" when allowed, "Sign out" |
@@ -49,6 +51,8 @@ These strings are exact. Each comes from the source file named in its heading.
 | choose | "This browser holds its own copy. Which one should the fund keep?" | "Keep the shared fund" and "Use this browser's copy", each over a line such as `5 goals, Rs 7,947,000 saved` |
 
 A choice line reads "1 goal" in the singular and "N goals" otherwise.
+
+A sign-in alert is one 13 px `ink` line under the button, in a `role="alert"` paragraph led by a Lucide `CircleAlert` at 16 px. A closed popup shows no alert. The next press clears it.
 
 **Account button and panel** (`src/components/fund/`).
 
