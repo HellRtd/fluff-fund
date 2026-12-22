@@ -412,7 +412,7 @@ the earlier record.
 | P8 Failure has a designed screen | ✓ | Every session status has a gate screen (`Gate.test.tsx`). Offline shows the bar, and a refused or failed write shows a toast and restores the server's figures |
 | P9 First load has a budget | ✓ | 248.0 kB gzip of 250, up from 236.8. The largest later chunk is Firestore at 466.2 kB raw. Auth is 108.9 kB raw. `check:budget` passes |
 | P10 Data goes only to the owner's Firebase project | ✓ | The hosts are listed in P10, with the 19 Dec 2026 measurements. The browser check fails any request after load to a host outside the emulators |
-| P11 Measured and gated | ✓ | CI runs the emulator tests on Java 25 and the quick browser group against the emulators. The run for `2aa09de` passed. The run for `aca9442` had not finished when this table was read |
+| P11 Measured and gated | ✓ | CI runs the emulator tests on Java 25 and the quick browser group against the emulators. The run for `2aa09de` passed. The run for `aca9442` passed (run 50446219912) |
 
 ## Conformance on 2026-12-16, after the fixes
 

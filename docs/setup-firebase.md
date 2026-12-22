@@ -50,7 +50,7 @@ The web config is public by design. It names the project and grants no access. T
 2. Choose Sign in with Google. The popup opens Google's sign-in page.
 3. Sign in with the owner's Google account.
 
-The app then shows an error screen. This is expected, because the rules do not name you yet. The sign-in still adds you to the project's user list.
+The app then shows "The fund could not be loaded. Check your connection and reload." This is expected. Production mode's default rules refuse every read, so the app's first read of the fund fails as it would offline. The sign-in still adds you to the project's user list.
 
 ## 7. Put your user id in the rules
 
