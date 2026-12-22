@@ -94,8 +94,8 @@ vi.mock('../firebase/people', () => ({
 vi.mock('../firebase/writer', () => ({ createFundWriter: () => fb.writer }));
 
 const at = new Date('2026-12-18T09:00:00Z');
-const owner: SignedIn = { uid: 'owner-uid', email: 'owner@example.com', name: 'Ann' };
-const member: SignedIn = { uid: 'member-uid', email: 'member@example.com', name: 'Sam' };
+const owner: SignedIn = { uid: 'owner-uid', email: 'owner@example.com', name: 'Owner' };
+const member: SignedIn = { uid: 'member-uid', email: 'member@example.com', name: 'Member' };
 const ALL: Switches = { deposits: true, goals: true, vaults: true, rules: true, backups: true };
 const server = createSeedState(at);
 const local: AppState = { ...createSeedState(at), goals: server.goals.slice(0, 2), primaryGoalId: 'leica' };
@@ -413,13 +413,13 @@ describe('the session', () => {
     const vaultsOn = { ...DEFAULT_SWITCHES, vaults: true };
     const people: People = {
       ownerUid: 'owner-uid',
-      ownerName: 'Ann',
-      members: [{ uid: 'member-uid', email: 'member@example.com', name: 'Sam', switches: vaultsOn, joinedAt: null }],
+      ownerName: 'Owner',
+      members: [{ uid: 'member-uid', email: 'member@example.com', name: 'Member', switches: vaultsOn, joinedAt: null }],
       invites: [],
     };
     act(() => fb.people.current!.on(people));
     expect(appStore.getState().session.switches).toEqual(vaultsOn);
-    expect(appStore.getState().session.names).toEqual({ 'owner-uid': 'Ann', 'member-uid': 'Sam' });
+    expect(appStore.getState().session.names).toEqual({ 'owner-uid': 'Owner', 'member-uid': 'Member' });
     expect(appStore.getState().can('vaults')).toBe(true);
     expect(read(session.usePeople)).toEqual(people);
   });
@@ -510,8 +510,8 @@ describe('the session', () => {
 describe("the owner's people changes", () => {
   test('invite, switches and remove reach people.ts and resolve true when they land', async () => {
     await signIn(owner, { role: 'owner', switches: ALL });
-    await expect(session.invitePerson('sam@example.com', DEFAULT_SWITCHES)).resolves.toBe(true);
-    expect(fb.invite).toHaveBeenCalledWith('sam@example.com', DEFAULT_SWITCHES);
+    await expect(session.invitePerson('invitee@example.com', DEFAULT_SWITCHES)).resolves.toBe(true);
+    expect(fb.invite).toHaveBeenCalledWith('invitee@example.com', DEFAULT_SWITCHES);
     await expect(session.setPersonSwitches({ uid: 'member-uid' }, ALL)).resolves.toBe(true);
     expect(fb.setSwitches).toHaveBeenCalledWith({ uid: 'member-uid' }, ALL);
     await expect(session.removePerson({ uid: 'member-uid', email: 'member@example.com' })).resolves.toBe(true);
@@ -522,7 +522,7 @@ describe("the owner's people changes", () => {
   test('offline, a change announces why and never reaches Firestore', async () => {
     await signIn(owner, { role: 'owner', switches: ALL });
     act(() => appStore.getState().setSession({ online: false }));
-    await expect(session.invitePerson('sam@example.com', DEFAULT_SWITCHES)).resolves.toBe(false);
+    await expect(session.invitePerson('invitee@example.com', DEFAULT_SWITCHES)).resolves.toBe(false);
     expect(fb.invite).not.toHaveBeenCalled();
     expect(appStore.getState().ui.announcement).toBe('Offline. Changes are paused until you reconnect.');
   });
@@ -530,10 +530,10 @@ describe("the owner's people changes", () => {
   test('a refused or failed change toasts and resolves false', async () => {
     await signIn(owner, { role: 'owner', switches: ALL });
     fb.setSwitches.mockResolvedValueOnce({ ok: false, reason: 'denied' });
-    await expect(session.setPersonSwitches({ email: 'sam@example.com' }, ALL)).resolves.toBe(false);
+    await expect(session.setPersonSwitches({ email: 'invitee@example.com' }, ALL)).resolves.toBe(false);
     expect(appStore.getState().toasts.at(-1)?.text).toBe('Not saved. The server refused the change.');
     fb.removePerson.mockRejectedValueOnce(new Error('network'));
-    await expect(session.removePerson({ email: 'sam@example.com' })).resolves.toBe(false);
+    await expect(session.removePerson({ email: 'invitee@example.com' })).resolves.toBe(false);
     expect(appStore.getState().toasts.at(-1)?.text).toBe('Not saved. Check your connection and try again.');
   });
 

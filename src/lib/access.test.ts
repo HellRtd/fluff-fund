@@ -14,17 +14,17 @@ const allOn: Switches = { deposits: true, goals: true, vaults: true, rules: true
 const allOff: Switches = { deposits: false, goals: false, vaults: false, rules: false, backups: false };
 
 test('accessSentence with the defaults', () =>
-  expect(accessSentence('Sam', DEFAULT_SWITCHES)).toBe(
-    'Sam can add money to goals and change goals. Sam cannot change vault seals, change savings rules or restore backups.',
+  expect(accessSentence('Member', DEFAULT_SWITCHES)).toBe(
+    'Member can add money to goals and change goals. Member cannot change vault seals, change savings rules or restore backups.',
   ));
 
 test('accessSentence with every switch on', () =>
-  expect(accessSentence('Sam', allOn)).toBe(
-    'Sam can add money to goals, change goals, change vault seals, change savings rules and restore backups.',
+  expect(accessSentence('Member', allOn)).toBe(
+    'Member can add money to goals, change goals, change vault seals, change savings rules and restore backups.',
   ));
 
 test('accessSentence with every switch off', () =>
-  expect(accessSentence('Sam', allOff)).toBe('Sam can see the fund and change nothing.'));
+  expect(accessSentence('Member', allOff)).toBe('Member can see the fund and change nothing.'));
 
 test('canChange: the owner always can; a member follows the switch', () => {
   for (const area of AREAS) {
@@ -49,9 +49,9 @@ test('isSwitches accepts exactly the five boolean keys', () => {
 });
 
 test('normalizeEmail', () => {
-  expect(normalizeEmail(' Sam@Example.com ')).toBe('sam@example.com');
-  expect(normalizeEmail('sam@')).toBeNull();
-  expect(normalizeEmail('sam@example')).toBeNull();
-  expect(normalizeEmail('sam smith@example.com')).toBeNull();
+  expect(normalizeEmail(' Member@Example.com ')).toBe('member@example.com');
+  expect(normalizeEmail('member@')).toBeNull();
+  expect(normalizeEmail('member@example')).toBeNull();
+  expect(normalizeEmail('member name@example.com')).toBeNull();
   expect(normalizeEmail('')).toBeNull();
 });

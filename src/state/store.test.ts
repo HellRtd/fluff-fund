@@ -284,10 +284,10 @@ describe('the store writes through the FundWriter', () => {
     const { toasts, ui } = store.getState();
     const echo = structuredClone(store.getState().data);
     store.getState().receive(echo, 'owner-uid', 'change-1');
-    const fromSam = { ...echo, autoSweep: true };
-    store.getState().receive(fromSam, 'sam-uid', 'change-2');
-    expect(store.getState().data).toBe(fromSam);
-    expect(store.getState().serverData).toBe(fromSam);
+    const fromMember = { ...echo, autoSweep: true };
+    store.getState().receive(fromMember, 'member-uid', 'change-2');
+    expect(store.getState().data).toBe(fromMember);
+    expect(store.getState().serverData).toBe(fromMember);
     expect(store.getState().ui.drawer).toEqual({ open: true, tab: 'new', focusGoalId: null });
     expect(store.getState().ui).toBe(ui);
     expect(store.getState().toasts).toBe(toasts);
@@ -297,7 +297,7 @@ describe('the store writes through the FundWriter', () => {
     const store = createAppStore(seed());
     const listener = vi.fn();
     store.subscribe(listener);
-    store.getState().receive(structuredClone(store.getState().serverData), 'sam-uid');
+    store.getState().receive(structuredClone(store.getState().serverData), 'member-uid');
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -355,13 +355,13 @@ describe('the store writes through the FundWriter', () => {
     s().openDrawer('allocate', 'leica');
     s().pushToast('Kept.');
     s().setAllocation('leica', 5_000_000);
-    const fromSam = { ...s().serverData, autoSweep: true };
-    s().receive(fromSam, 'sam-uid', 'sam-1');
+    const fromMember = { ...s().serverData, autoSweep: true };
+    s().receive(fromMember, 'member-uid', 'member-1');
     expect(leica()).toBe(5_000_000);
     expect(s().data.autoSweep).toBe(false);
     await vi.runAllTimersAsync();
-    // The landed write's echo carries Sam's change and this window's.
-    const echo = { ...fromSam, goals: fromSam.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 5_000_000 } : g)) };
+    // The landed write's echo carries the member's change and this window's.
+    const echo = { ...fromMember, goals: fromMember.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 5_000_000 } : g)) };
     const { toasts } = s();
     s().receive(echo, 'owner-uid', 'change-1');
     expect(s().data).toBe(echo);
@@ -416,12 +416,12 @@ describe('the store writes through the FundWriter', () => {
     expect(commit).toHaveBeenCalledTimes(1);
     const echo = structuredClone(s().data);
     s().receive(echo, 'owner-uid', 'change-1');
-    const fromSam = { ...echo, goals: echo.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 6_000_000 } : g)) };
-    s().receive(fromSam, 'sam-uid', 'change-2');
+    const fromMember = { ...echo, goals: echo.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 6_000_000 } : g)) };
+    s().receive(fromMember, 'member-uid', 'change-2');
     expect(leica()).toBe(5_000_000);
     answer({ ok: true, changeId: 'change-1' });
     await vi.runAllTimersAsync();
-    expect(s().data).toBe(fromSam);
+    expect(s().data).toBe(fromMember);
     expect(leica()).toBe(6_000_000);
   });
 
@@ -430,14 +430,14 @@ describe('the store writes through the FundWriter', () => {
     const s = () => store.getState();
     s().setAllocation('leica', 5_000_000);
     await vi.advanceTimersByTimeAsync(250);
-    // A reconnect delivers only the newest stamp: Sam's change on top of this window's write.
-    const fromSam = { ...structuredClone(s().data), autoSweep: true };
-    s().receive(fromSam, 'sam-uid', 'sam-1');
+    // A reconnect delivers only the newest stamp: the member's change on top of this window's write.
+    const fromMember = { ...structuredClone(s().data), autoSweep: true };
+    s().receive(fromMember, 'member-uid', 'member-1');
     expect(s().data.autoSweep).toBe(false);
     await vi.advanceTimersByTimeAsync(999);
     expect(s().data.autoSweep).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(s().data).toBe(fromSam);
+    expect(s().data).toBe(fromMember);
   });
 
   test("a merged snapshot with only the other person's id, landing before this window's commit answers, shows the server's value within 1 s", async () => {
@@ -449,10 +449,10 @@ describe('the store writes through the FundWriter', () => {
     s().setAllocation('leica', 5_000_000);
     await vi.advanceTimersByTimeAsync(250);
     expect(commit).toHaveBeenCalledTimes(1);
-    // Firestore delivers this window's change-1 and Sam's change-2 as one snapshot, stamped change-2.
+    // Firestore delivers this window's change-1 and the member's change-2 as one snapshot, stamped change-2.
     const merged = structuredClone(s().data);
     merged.goals = merged.goals.map((g) => (g.id === 'leica' ? { ...g, allocationCents: 6_000_000 } : g));
-    s().receive(merged, 'sam-uid', 'change-2');
+    s().receive(merged, 'member-uid', 'change-2');
     await vi.advanceTimersByTimeAsync(2000);
     // The fallback never replaces data while this window's write is out.
     expect(leica()).toBe(5_000_000);
@@ -472,7 +472,7 @@ describe('the store writes through the FundWriter', () => {
       (plan) =>
         new Promise((resolve) => {
           const planned = plan(server)!;
-          // Firestore delivers this window's change-9 and Sam's change-10 as one snapshot, stamped change-10.
+          // Firestore delivers this window's change-9 and the member's change-10 as one snapshot, stamped change-10.
           merged = { ...structuredClone(planned.state), autoSweep: true };
           answer = () => resolve({ ok: true, ...planned, changeId: 'change-9' });
         }),
@@ -482,7 +482,7 @@ describe('the store writes through the FundWriter', () => {
     s().quickFund('leica', 500_000);
     await vi.advanceTimersByTimeAsync(0);
     expect(transact).toHaveBeenCalledTimes(1);
-    s().receive(merged!, 'sam-uid', 'change-10');
+    s().receive(merged!, 'member-uid', 'change-10');
     answer();
     await vi.advanceTimersByTimeAsync(0);
     expect(s().toasts.at(-1)!.text).toBe(`Added ${formatMoney(300_000)} to Leica Q3, all it still needed.`);
@@ -497,10 +497,10 @@ describe('the store writes through the FundWriter', () => {
     const store = createAppStore(seed(), recorder({ commit: async () => ({ ok: false, reason: 'denied' }) }).writer);
     const s = () => store.getState();
     s().setAllocation('leica', 5_000_000);
-    const fromSam = { ...s().serverData, autoSweep: true };
-    s().receive(fromSam, 'sam-uid');
+    const fromMember = { ...s().serverData, autoSweep: true };
+    s().receive(fromMember, 'member-uid');
     await vi.runAllTimersAsync();
-    expect(s().data).toBe(fromSam);
+    expect(s().data).toBe(fromMember);
     expect(s().toasts.at(-1)!.text).toBe('Not saved. The server refused the change.');
   });
 
@@ -625,23 +625,23 @@ describe('the store writes through the FundWriter', () => {
 
   test("Undo is refused after the other person moved the cents it needs, naming them", async () => {
     const store = createAppStore(seed(), recorder().writer);
-    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Ann', 'sam-uid': 'Sam' } });
+    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Owner', 'member-uid': 'Member' } });
     store.getState().deleteGoal('leica');
     await vi.runAllTimersAsync();
     const after = store.getState().data;
     store.getState().receive(structuredClone(after), 'owner-uid', 'change-1');
-    // Sam's Rs 720,000 to Reserve leaves fixed-deposit short of Leica's savings.
-    const fromSam = applyDeposit(after, 'reserve', planDeposit(after, 'reserve', 72_000_000)!);
-    store.getState().receive(fromSam, 'sam-uid', 'change-2');
+    // The member's Rs 720,000 to Reserve leaves fixed-deposit short of Leica's savings.
+    const fromMember = applyDeposit(after, 'reserve', planDeposit(after, 'reserve', 72_000_000)!);
+    store.getState().receive(fromMember, 'member-uid', 'change-2');
     store.getState().undoToast(store.getState().toasts.at(-1)!.id);
-    expect(store.getState().data).toBe(fromSam);
-    expect(store.getState().toasts.at(-1)!.text).toBe('Undo is not possible. Sam changed this since.');
+    expect(store.getState().data).toBe(fromMember);
+    expect(store.getState().toasts.at(-1)!.text).toBe('Undo is not possible. Member changed this since.');
     expect(store.getState().toasts.some((t) => t.undo)).toBe(false);
   });
 
   test('Undo refused after a change from another window of the same person says so', async () => {
     const store = createAppStore(seed(), recorder().writer);
-    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Ann' } });
+    store.getState().setSession({ uid: 'owner-uid', names: { 'owner-uid': 'Owner' } });
     store.getState().restoreBackup({ ...seed(), autoSweep: true });
     await vi.runAllTimersAsync();
     store.getState().receive(structuredClone(store.getState().data), 'owner-uid', 'change-1');

@@ -42,11 +42,11 @@ vi.mock('../../state/session', async () => {
 });
 
 const OWNER: SignedIn = { uid: 'owner-uid', email: 'owner@example.com', name: 'Owner' };
-const SAM: SignedIn = { uid: 'sam-uid', email: 'sam@example.com', name: 'Sam' };
-const sam = { uid: SAM.uid, email: SAM.email, name: SAM.name, switches: DEFAULT_SWITCHES, joinedAt: new Date(2026, 11, 18, 9, 30) };
-const joined: People = { ownerUid: OWNER.uid, ownerName: OWNER.name, members: [sam], invites: [] };
+const MEMBER: SignedIn = { uid: 'member-uid', email: 'member@example.com', name: 'Member' };
+const member = { uid: MEMBER.uid, email: MEMBER.email, name: MEMBER.name, switches: DEFAULT_SWITCHES, joinedAt: new Date(2026, 11, 18, 9, 30) };
+const joined: People = { ownerUid: OWNER.uid, ownerName: OWNER.name, members: [member], invites: [] };
 const nobody: People = { ownerUid: OWNER.uid, ownerName: OWNER.name, members: [], invites: [] };
-const invited: People = { ...nobody, invites: [{ email: SAM.email, switches: DEFAULT_SWITCHES, invitedAt: new Date(2026, 11, 18, 9) }] };
+const invited: People = { ...nobody, invites: [{ email: MEMBER.email, switches: DEFAULT_SWITCHES, invitedAt: new Date(2026, 11, 18, 9) }] };
 
 /** Sets what the session's hooks return and renders their readers again. */
 const feed = (patch: Partial<Pick<typeof fake, 'people' | 'activity' | 'me'>>) =>
@@ -64,7 +64,7 @@ function render(who: SignedIn, people: People | null = joined) {
   feed({ me: who, people });
   act(() => {
     appStore.getState().closeFundPanel();
-    appStore.getState().setSession({ status: 'ready', uid: who.uid, role, online: true, names: { [OWNER.uid]: OWNER.name, [SAM.uid]: SAM.name } });
+    appStore.getState().setSession({ status: 'ready', uid: who.uid, role, online: true, names: { [OWNER.uid]: OWNER.name, [MEMBER.uid]: MEMBER.name } });
   });
   act(() =>
     root.render(
@@ -136,8 +136,8 @@ describe('the account button', () => {
   });
 
   test('is named Activity for the member', () => {
-    render(SAM);
-    expect(accountButton().textContent).toBe('S');
+    render(MEMBER);
+    expect(accountButton().textContent).toBe('M');
     expect(accountButton().getAttribute('aria-label')).toBe('Activity');
   });
 });
@@ -163,8 +163,8 @@ describe('the sharing panel', () => {
       'Restore backups.',
     ]);
     expect(switches().map((s) => s.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false', 'false', 'false']);
-    expect(container.textContent).toContain('Sam joined on 18 Dec 2026.');
-    expect(sentence()).toBe('Sam can add money to goals and change goals. Sam cannot change vault seals, change savings rules or restore backups.');
+    expect(container.textContent).toContain('Member joined on 18 Dec 2026.');
+    expect(sentence()).toBe('Member can add money to goals and change goals. Member cannot change vault seals, change savings rules or restore backups.');
   });
 
   test('flipping Vaults calls setPersonSwitches, updates the sentence and announces it', async () => {
@@ -172,9 +172,9 @@ describe('the sharing panel', () => {
     open();
     const said = appStore.getState().ui.announcementId;
     click(switches()[2]);
-    expect(setPersonSwitches).toHaveBeenCalledWith({ uid: 'sam-uid' }, { ...DEFAULT_SWITCHES, vaults: true });
+    expect(setPersonSwitches).toHaveBeenCalledWith({ uid: 'member-uid' }, { ...DEFAULT_SWITCHES, vaults: true });
     expect(switches()[2]!.getAttribute('aria-checked')).toBe('true');
-    const vaultsOn = 'Sam can add money to goals, change goals and change vault seals. Sam cannot change savings rules or restore backups.';
+    const vaultsOn = 'Member can add money to goals, change goals and change vault seals. Member cannot change savings rules or restore backups.';
     expect(sentence()).toBe(vaultsOn);
     // The store's one live region speaks the sentence (P7); the panel holds no live region of its own.
     expect(appStore.getState().ui.announcement).toBe(vaultsOn);
@@ -182,7 +182,7 @@ describe('the sharing panel', () => {
     expect(dialog()!.querySelector('[aria-live]')).toBeNull();
     await settle();
     // The server's copy then carries the change.
-    feed({ people: { ...joined, members: [{ ...sam, switches: { ...DEFAULT_SWITCHES, vaults: true } }] } });
+    feed({ people: { ...joined, members: [{ ...member, switches: { ...DEFAULT_SWITCHES, vaults: true } }] } });
     expect(switches()[2]!.getAttribute('aria-checked')).toBe('true');
   });
 
@@ -191,7 +191,7 @@ describe('the sharing panel', () => {
     const held = (_target: unknown, next: Switches) => new Promise<boolean>((resolve) => writes.push({ switches: next, resolve }));
     vi.mocked(setPersonSwitches).mockImplementationOnce(held).mockImplementationOnce(held);
     const checked = () => switches().map((s) => s.getAttribute('aria-checked'));
-    const serverHolds = (next: Switches) => feed({ people: { ...joined, members: [{ ...sam, switches: next }] } });
+    const serverHolds = (next: Switches) => feed({ people: { ...joined, members: [{ ...member, switches: next }] } });
     const first = { ...DEFAULT_SWITCHES, vaults: true };
     const last = { ...first, rules: true };
     render(OWNER);
@@ -209,7 +209,7 @@ describe('the sharing panel', () => {
     await act(async () => writes[1]!.resolve(true));
     serverHolds(last);
     expect(checked()).toEqual(['true', 'true', 'true', 'true', 'false']);
-    expect(sentence()).toBe('Sam can add money to goals, change goals, change vault seals and change savings rules. Sam cannot restore backups.');
+    expect(sentence()).toBe('Member can add money to goals, change goals, change vault seals and change savings rules. Member cannot restore backups.');
   });
 
   test('a flip the server refuses switches back', async () => {
@@ -219,15 +219,15 @@ describe('the sharing panel', () => {
     click(switches()[2]);
     await settle();
     expect(switches()[2]!.getAttribute('aria-checked')).toBe('false');
-    expect(sentence()).toMatch(/^Sam can add money to goals and change goals\./);
+    expect(sentence()).toMatch(/^Member can add money to goals and change goals\./);
   });
 
-  test('Invite with sam@ shows the field error and calls nothing', () => {
+  test('Invite with member@ shows the field error and calls nothing', () => {
     render(OWNER, nobody);
     open();
     const input = container.querySelector<HTMLInputElement>('input[type="email"]')!;
     expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe('Email of the person to invite');
-    type(input, 'sam@');
+    type(input, 'member@');
     submit(input.form!);
     expect(invitePerson).not.toHaveBeenCalled();
     expect(input.getAttribute('aria-invalid')).toBe('true');
@@ -241,13 +241,13 @@ describe('the sharing panel', () => {
     open();
     const input = container.querySelector<HTMLInputElement>('input[type="email"]')!;
     act(() => input.focus());
-    type(input, ' Sam@Example.com ');
+    type(input, ' Member@Example.com ');
     act(() => button('Invite')!.focus());
     click(button('Invite'));
-    expect(invitePerson).toHaveBeenCalledWith('sam@example.com', DEFAULT_SWITCHES);
+    expect(invitePerson).toHaveBeenCalledWith('member@example.com', DEFAULT_SWITCHES);
     await settle();
     feed({ people: invited });
-    expect(container.textContent).toContain('sam@example.com is invited. They sign in with this Google account to join.');
+    expect(container.textContent).toContain('member@example.com is invited. They sign in with this Google account to join.');
     expect(switches()).toHaveLength(5);
     // The form is gone, so focus moves to the first switch.
     expect(document.activeElement).toBe(switches()[0]);
@@ -257,20 +257,20 @@ describe('the sharing panel', () => {
     render(OWNER, invited);
     open();
     click(switches()[4]);
-    expect(setPersonSwitches).toHaveBeenCalledWith({ email: 'sam@example.com' }, { ...DEFAULT_SWITCHES, backups: true });
+    expect(setPersonSwitches).toHaveBeenCalledWith({ email: 'member@example.com' }, { ...DEFAULT_SWITCHES, backups: true });
   });
 
-  test('Remove Sam needs two clicks', async () => {
+  test('Remove Member needs two clicks', async () => {
     render(OWNER);
     open();
-    act(() => button('Remove Sam')!.focus());
-    click(button('Remove Sam'));
+    act(() => button('Remove Member')!.focus());
+    click(button('Remove Member'));
     expect(removePerson).not.toHaveBeenCalled();
     expect(button('Click again to remove')).toBeDefined();
     click(button('Click again to remove'));
-    expect(removePerson).toHaveBeenCalledWith({ uid: 'sam-uid', email: 'sam@example.com' });
+    expect(removePerson).toHaveBeenCalledWith({ uid: 'member-uid', email: 'member@example.com' });
     await settle();
-    expect(appStore.getState().toasts.at(-1)?.text).toBe('Sam removed.');
+    expect(appStore.getState().toasts.at(-1)?.text).toBe('Member removed.');
     feed({ people: nobody });
     // The invite form returns, with focus in its field.
     expect(document.activeElement).toBe(container.querySelector('input[type="email"]'));
@@ -279,32 +279,32 @@ describe('the sharing panel', () => {
   test('Esc on an armed Remove disarms it and keeps the panel open', () => {
     render(OWNER);
     open();
-    const remove = button('Remove Sam')!;
+    const remove = button('Remove Member')!;
     act(() => remove.focus());
     click(remove);
     press('Escape');
-    expect(button('Remove Sam')).toBeDefined();
+    expect(button('Remove Member')).toBeDefined();
     expect(dialog()).not.toBeNull();
     expect(removePerson).not.toHaveBeenCalled();
   });
 
   test('the member sees Activity and Sign out only', () => {
-    render(SAM);
+    render(MEMBER);
     open();
     expect(switches()).toHaveLength(0);
     expect(container.querySelector('input')).toBeNull();
-    expect(button('Remove Sam')).toBeUndefined();
+    expect(button('Remove Member')).toBeUndefined();
     expect(container.textContent).not.toContain('Sharing');
     expect(dialog()?.querySelector('h2')?.textContent).toBe('Activity');
     expect([...dialog()!.querySelectorAll('button')].map((b) => b.textContent?.trim() || b.getAttribute('aria-label'))).toEqual([
       'Close',
       'Sign out',
     ]);
-    expect(container.textContent).toContain('Signed in as sam@example.com');
+    expect(container.textContent).toContain('Signed in as member@example.com');
   });
 
   test('Sign out closes the panel and signs out', () => {
-    render(SAM);
+    render(MEMBER);
     open();
     click(button('Sign out'));
     expect(signOut).toHaveBeenCalledTimes(1);
@@ -323,7 +323,7 @@ describe('the sharing panel', () => {
 
 describe('the activity list', () => {
   test('shows the empty state', () => {
-    render(SAM);
+    render(MEMBER);
     open();
     expect(container.textContent).toContain('No changes yet. Changes either of you make appear here.');
   });
@@ -333,16 +333,16 @@ describe('the activity list', () => {
     feed({
       activity: [
         { id: 'c3', by: OWNER.uid, at: null, text: 'sealed Money Market Fund.' },
-        { id: 'c2', by: SAM.uid, at: new Date(2026, 11, 18, 10, 42), text: 'added Rs 5,000 to Leica Q3.' },
-        { id: 'c1', by: SAM.uid, at: new Date(2026, 11, 17, 9, 15), text: 'made Leica Q3 the primary focus.' },
+        { id: 'c2', by: MEMBER.uid, at: new Date(2026, 11, 18, 10, 42), text: 'added Rs 5,000 to Leica Q3.' },
+        { id: 'c1', by: MEMBER.uid, at: new Date(2026, 11, 17, 9, 15), text: 'made Leica Q3 the primary focus.' },
       ],
     });
     open();
     const rows = [...container.querySelectorAll('li')].filter((li) => !li.querySelector('[role="switch"]'));
     expect(rows.map((li) => [...li.children].map((c) => c.textContent))).toEqual([
       ['You sealed Money Market Fund.', 'Just now'],
-      ['Sam added Rs 5,000 to Leica Q3.', '10:42'],
-      ['Sam made Leica Q3 the primary focus.', '17 Dec'],
+      ['Member added Rs 5,000 to Leica Q3.', '10:42'],
+      ['Member made Leica Q3 the primary focus.', '17 Dec'],
     ]);
     expect(container.textContent).not.toContain('Invalid Date');
     expect(rows[1]!.children[1]!.className).toContain('font-mono');

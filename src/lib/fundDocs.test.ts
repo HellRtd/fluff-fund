@@ -65,7 +65,7 @@ describe('fromDocs', () => {
 
   test('fromDocs ignores order, changeId, ownerUid, ownerName and changedBy', () => {
     const raw = asRaw(toDocs(seed));
-    raw.fund = { ...(raw.fund as object), ownerUid: 'u1', ownerName: 'Heshan', changeId: 'c1', changedBy: 'u1', order: 9 };
+    raw.fund = { ...(raw.fund as object), ownerUid: 'u1', ownerName: 'Owner', changeId: 'c1', changedBy: 'u1', order: 9 };
     raw.goals = raw.goals.map((g) => ({ ...(g as object), changeId: 'c1' }));
     const state = fromDocs(raw)!;
     expect(state).toEqual(seed);

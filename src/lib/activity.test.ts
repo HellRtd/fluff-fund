@@ -6,7 +6,7 @@ const today = new Date(2026, 11, 18, 15, 30);
 
 describe('activityLine', () => {
   it('puts the name before the phrase', () => {
-    expect(activityLine('Sam', 'added Rs 5,000 to Leica Q3.')).toBe('Sam added Rs 5,000 to Leica Q3.');
+    expect(activityLine('Member', 'added Rs 5,000 to Leica Q3.')).toBe('Member added Rs 5,000 to Leica Q3.');
     expect(activityLine('You', 'sealed Money Market Fund.')).toBe('You sealed Money Market Fund.');
   });
 });
