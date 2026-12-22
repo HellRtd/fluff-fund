@@ -9,7 +9,8 @@ import { formatMoney } from '../../lib/money';
 import { createSeedState } from '../../lib/seed';
 import { chooseCopy, repairWithBackup, signInWithGoogle, signOut, startSession, type Choice } from '../../state/session';
 import { appStore, useApp, type SessionStatus } from '../../state/store';
-import { Gate } from './Gate';
+import { useContext } from 'react';
+import { AfterGate, Gate } from './Gate';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -145,6 +146,21 @@ describe('the gate', () => {
     show('ready');
     expect(container.querySelector('h1')).toBeNull();
     expect(container.textContent).toContain(formatMoney(fundSummary(appStore.getState().data).savedCents));
+  });
+
+  test('App mounted behind a gate screen hears AfterGate; mounted while ready it does not', () => {
+    function Slot() {
+      return <p data-after-gate={String(useContext(AfterGate))} />;
+    }
+    const slot = () => container.querySelector('[data-after-gate]')?.getAttribute('data-after-gate');
+    act(() => root.render(<Gate><Slot /></Gate>));
+    expect(slot()).toBeUndefined();
+    act(() => appStore.getState().setSession({ status: 'ready' }));
+    expect(slot()).toBe('true');
+    // The root boundary's Reset demo data mounts the gate again while the session is still ready.
+    act(() => root.render(<></>));
+    act(() => root.render(<Gate><Slot /></Gate>));
+    expect(slot()).toBe('false');
   });
 
   test('a status change from ready to no-access removes every figure from the page', () => {

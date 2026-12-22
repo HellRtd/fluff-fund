@@ -730,9 +730,10 @@ const until = (page, t0, ms) => page.waitForTimeout(Math.max(0, ms - (Date.now()
 /**
  * Waits until the sign-in gate hands over to App (#main attached) and returns that moment. The intro and
  * the opening mount with App, after the sign-in and the fund's first snapshot, so their times run from here.
+ * It polls every frame: a locator's backoff can see the mount up to 500 ms late, longer than the lift alone.
  */
 async function appMounted(page) {
-  await page.locator('#main').waitFor({ state: 'attached', timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('#main'), null, { polling: 'raf', timeout: 10000 });
   return Date.now();
 }
 const curtainUp = (page) => page.evaluate(() => Boolean(document.querySelector('[data-intro]')));
@@ -787,7 +788,10 @@ async function reducedMotionPass(browser, theme) {
   }
 }
 
-/** Intro: present at 200 ms, gone by 2000 ms; a key at 300 ms or a press lifts it within 200 ms. */
+/**
+ * Intro: present at 200 ms, gone by 2000 ms; a key at 300 ms or a press lifts it within 200 ms. After the
+ * sign-in gate only the lift plays: the wordmark is whole and visible, never split into rising letters.
+ */
 async function introPass(browser, theme) {
   const viewport = { width: 1440, height: 900 };
 
@@ -799,6 +803,12 @@ async function introPass(browser, theme) {
     await until(page, t0, 200);
     const up = await curtainUp(page);
     const inert = await pageInert(page);
+    const word = await page.evaluate(() => {
+      const p = document.querySelector('[data-intro] p');
+      return p ? { split: p.children.length, opacity: getComputedStyle(p).opacity } : null;
+    });
+    console.log(`  intro ${theme}: wordmark at 200 ms ${word ? `${word.split} split letters, opacity ${word.opacity}` : 'absent'}`);
+    if (!word || word.split > 0 || word.opacity !== '1') fail(`intro ${theme}: the wordmark rises again after the gate (${JSON.stringify(word)})`);
     await until(page, t0, 300);
     await page.screenshot({ path: path.join(outDir, `intro-300-${theme}.png`) });
     await until(page, t0, 2000);

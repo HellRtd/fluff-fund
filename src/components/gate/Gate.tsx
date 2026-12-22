@@ -1,7 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useEffect, useState, type ReactNode } from 'react';
 import { chooseCopy, repairWithBackup, signInWithGoogle, signOut, startSession, useChoice } from '../../state/session';
 import { useApp } from '../../state/store';
 import { GateScreen } from './GateScreen';
+
+/** True in the app slot when a gate screen showed before it: App then mounts behind the gate's wordmark. */
+export const AfterGate = createContext(false);
 
 /**
  * Renders the app slot only while the fund is ready. Every other status shows its gate screen, so a
@@ -12,10 +15,12 @@ export function Gate({ children }: { children: ReactNode }) {
   const status = useApp((s) => s.session.status);
   const canRestore = useApp((s) => s.can('backups'));
   const choice = useChoice();
+  const [screened, setScreened] = useState(status !== 'ready');
+  if (status !== 'ready' && !screened) setScreened(true);
 
   useEffect(() => startSession(), []);
 
-  if (status === 'ready') return <>{children}</>;
+  if (status === 'ready') return <AfterGate.Provider value={screened}>{children}</AfterGate.Provider>;
   return (
     <GateScreen
       status={status}

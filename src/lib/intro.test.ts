@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTRO_SESSION_KEY, markerBeat, shouldPlayIntro } from './intro';
+import { INTRO_SESSION_KEY, introSteps, markerBeat, shouldPlayIntro } from './intro';
 
 describe('shouldPlayIntro', () => {
   it('plays once per session and never under reduced motion', () => {
@@ -9,6 +9,15 @@ describe('shouldPlayIntro', () => {
   });
   it('keys the session flag under the app namespace', () => {
     expect(INTRO_SESSION_KEY).toBe('fluff-fund/intro-seen');
+  });
+});
+
+describe('introSteps', () => {
+  it('after the sign-in gate plays the lift alone, since the gate already shows the wordmark and its rule', () => {
+    expect(introSteps(true)).toEqual(['lift']);
+  });
+  it('without the gate the letters rise, the rule draws, then the curtain lifts', () => {
+    expect(introSteps(false)).toEqual(['rise', 'rule', 'lift']);
   });
 });
 

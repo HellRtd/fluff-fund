@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import { INTRO_SESSION_KEY, shouldPlayIntro } from '../lib/intro';
+import { useContext, useEffect, useLayoutEffect, useRef } from 'react';
+import { AfterGate } from '../components/gate/Gate';
+import { INTRO_SESSION_KEY, introSteps, shouldPlayIntro } from '../lib/intro';
 import { gsap, MOTION_OK, MOTION_REDUCED, SplitText } from './gsap';
 import { useSmoothScroll } from './SmoothScroll';
 
@@ -42,10 +43,12 @@ interface IntroProps {
 
 /**
  * First visit per session: the wordmark rises from masks, an orange hairline draws beneath it,
- * then the curtain lifts. Any key or press skips to the end. The page underneath is inert and
+ * then the curtain lifts. After the sign-in gate, which already shows the wordmark and hairline,
+ * the curtain lifts alone. Any key or press skips to the end. The page underneath is inert and
  * the smooth scroll stopped until then, and both are restored on every path out.
  */
 export function Intro({ onDone }: IntroProps) {
+  const liftOnly = !introSteps(useContext(AfterGate)).includes('rise');
   const curtain = useRef<HTMLDivElement>(null);
   const word = useRef<HTMLParagraphElement>(null);
   const hairline = useRef<HTMLSpanElement>(null);
@@ -104,6 +107,15 @@ export function Intro({ onDone }: IntroProps) {
         finish();
         return;
       }
+      if (liftOnly) {
+        // The gate's wordmark and hairline are already on screen in the same place: the curtain lifts at once.
+        tl = gsap
+          .timeline({ defaults: { ease: 'fluff' }, onComplete: finish })
+          .fromTo(curtain.current, { clipPath: 'inset(0% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 100% 0%)', duration: LIFT_S });
+        return () => {
+          tl = null;
+        };
+      }
       // Hidden until the letters are split; the curtain itself shows at once.
       gsap.set(word.current, { autoAlpha: 0 });
       gsap.set(hairline.current, { scaleX: 0, transformOrigin: 'left center' });
@@ -142,7 +154,7 @@ export function Intro({ onDone }: IntroProps) {
       mm.revert();
       if (!finished) release();
     };
-  }, [start, stop]);
+  }, [start, stop, liftOnly]);
 
   return (
     <div
