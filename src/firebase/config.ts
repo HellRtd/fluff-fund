@@ -4,10 +4,10 @@
 // Imports no Firebase code, so the sign-in gate can call isConfigured() from the entry chunk.
 
 export const FIREBASE_CONFIG: { apiKey: string; authDomain: string; projectId: string; appId: string } = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  appId: '',
+  apiKey: 'AIzaSyA9JbWl6RjXeP_a2uPxjM_jsD03JDvJP9M',
+  authDomain: 'fluff-fund.firebaseapp.com',
+  projectId: 'fluff-fund',
+  appId: '1:390468871978:web:f11bb0b36c7520db41e053',
 };
 
 export const USE_EMULATORS: boolean = import.meta.env.VITE_FIREBASE_EMULATORS === '1';
