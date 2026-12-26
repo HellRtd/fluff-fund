@@ -15,7 +15,8 @@ import {
 import type { Cents } from './money';
 import { MAX_RULES, validateRule, type NewRuleInput } from './rules';
 import { tradeoffDonors } from './tradeoff';
-import type { AppState, Goal, Model, NewGoalInput } from './types';
+import type { AppState, Goal, GoalEdit, Model, NewGoalInput } from './types';
+import { validateGoalEdit } from './validation';
 
 const isFunded = (g: Goal) => g.savedCents >= g.targetCents;
 
@@ -58,6 +59,26 @@ export function removeGoal(state: AppState, goalId: string): AppState | null {
     ),
     primaryGoalId: state.primaryGoalId === goalId ? null : state.primaryGoalId,
   };
+}
+
+/**
+ * Changes a goal's name, category, target or vault. Its id, savings and allocation stay, and the short
+ * name follows a new name. Null for an unknown goal, an invalid field, or an edit that changes nothing.
+ */
+export function editGoal(state: AppState, goalId: string, edit: GoalEdit): AppState | null {
+  const goal = state.goals.find((g) => g.id === goalId);
+  if (!goal || Object.keys(validateGoalEdit(edit, goalId, state)).length > 0) return null;
+  const name = edit.name?.trim() ?? goal.name;
+  const next: Goal = {
+    ...goal,
+    name,
+    shortName: name === goal.name ? goal.shortName : deriveShortName(name),
+    category: edit.category?.trim() ?? goal.category,
+    targetCents: edit.targetCents ?? goal.targetCents,
+    vaultId: edit.vaultId ?? goal.vaultId,
+  };
+  if ((Object.keys(next) as (keyof Goal)[]).every((key) => next[key] === goal[key])) return null;
+  return { ...state, goals: state.goals.map((g) => (g.id === goalId ? next : g)) };
 }
 
 /** The money was spent on the purchase, so the goal leaves with its savings. */

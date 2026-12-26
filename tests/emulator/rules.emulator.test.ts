@@ -11,6 +11,7 @@ import { MAX_STORED_CENTS } from '../../src/lib/storage';
 import {
   createGoal,
   createRule,
+  editGoal,
   purchaseGoal,
   removeGoal,
   setPrimaryGoal,
@@ -636,6 +637,12 @@ describe('each store action passes with its switch on', () => {
             NOW,
           ),
         ).state,
+    },
+    {
+      action: 'editGoal',
+      area: 'goals',
+      kind: 'edit',
+      after: (s) => must(editGoal(s, 'leica', { name: 'Leica M11', category: 'Studio', targetCents: 250000000, vaultId: 'money-market' })),
     },
     { action: 'deleteGoal', area: 'goals', kind: 'move', after: (s) => must(removeGoal(s, 'leica')) },
     { action: 'setPrimary', area: 'goals', kind: 'edit', after: (s) => must(setPrimaryGoal(s, 'tokyo')) },

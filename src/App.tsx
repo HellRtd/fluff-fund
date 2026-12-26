@@ -1,5 +1,5 @@
 import { MotionConfig } from 'framer-motion';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LeakAnalyzer } from './components/cashflow/LeakAnalyzer';
 import { RoutingCanvas } from './components/cashflow/RoutingCanvas';
 import { SurplusSplit } from './components/cashflow/SurplusSplit';
@@ -24,6 +24,10 @@ import type { Area } from './lib/access';
 import { SmoothScrollProvider } from './motion/SmoothScroll';
 import { useOpeningTimeline } from './motion/useOpeningTimeline';
 import { useScrollMoments } from './motion/useScrollMoments';
+
+// Its own chunk, over the first-load budget otherwise (P9). It mounts closed with the page, so the chunk
+// arrives during the load and a click never waits for it or sends a request (P10).
+const GoalDialogs = lazy(() => import('./components/goals/GoalDialogs'));
 
 const SECTIONS: { id: string; name: string; title: string; intro: string; areas: Area[] }[] = [
   {
@@ -114,6 +118,11 @@ export default function App() {
         </SectionBoundary>
         <SectionBoundary name="Allocator drawer">
           <AllocatorDrawer />
+        </SectionBoundary>
+        <SectionBoundary name="Edit and delete goal">
+          <Suspense fallback={null}>
+            <GoalDialogs />
+          </Suspense>
         </SectionBoundary>
         <SectionBoundary name="Sharing and activity">
           <FundPanel />

@@ -10,7 +10,7 @@ The design system is [`docs/design-system/`](docs/design-system/README.md): toke
 
 - Sign-in and sharing: one fund in the owner's Firebase project, live on every signed-in device. The owner invites one person and limits their changes with five switches: Deposits, Goals, Vaults, Savings rules and Backups. An Activity list shows each change and who made it.
 - Hero total with odometer figures, a keyboard-steppable projection chart and a "Pause live figures" button.
-- Purchase targets: up to 8 goals, one Primary Focus that receives the unassigned surplus, quick deposits of Rs 10,000 and Rs 50,000 with Undo.
+- Purchase targets: up to 8 goals, one Primary Focus that receives the unassigned surplus, quick deposits of Rs 10,000 and Rs 50,000 with Undo. Each card's menu edits the goal's name, category, target and vault, or deletes it after a confirm.
 - Allocator drawer: new goal form and allocation sliders in steps of Rs 1,000.
 - Leak analyzer: redirect a recurring or one-off expense to the Primary Focus and see the days it saves.
 - Surplus split: how each month's surplus is divided across goals.
@@ -81,7 +81,9 @@ The target is WCAG 2.2 AA in both themes. Axe-core reports no violations for the
 | Projection chart | in hero | none | Hide tooltip | Left and right markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | none | none |
 | Quick-fund | per card | Deposit; toast with Undo | none | none |
-| Card menu | per card | Open popover, focus first item; after Delete, focus moves to the next card heading (else the previous, else the section title) | Close, refocus trigger | Up and down items |
+| Card menu | per card | Open popover, focus first item. Edit goal and Delete goal each open a dialog | Close, refocus trigger | Up and down items |
+| Edit goal: Name, Category, Target price, Vault, Save changes | modal, from the card menu; focus starts on Name, and Close comes first in the order | Save closes it, with a toast and Undo. An invalid field shows its error and takes focus | Close without saving, refocus the card's menu button | Category: Left and right |
+| Delete goal: Keep goal, Delete goal | modal, from the card menu; focus starts on Keep goal | Keep goal closes. Delete goal deletes, with a toast and Undo, and focus moves to the next card heading (else the previous, else the section title) | Keep the goal, refocus the card's menu button | none |
 | Allocation slider | in drawer | none | Close drawer | Left and right Rs 1,000, Shift Rs 10,000, Home/End; at the limit right, up/PageUp/End open the rebalance tradeoff |
 | Pull from another goal | in drawer, under a slider at its limit | Open the rebalance tradeoff, focus "Pull" | none | none |
 | Rebalance tradeoff: Pull from, Pull, Not now | in drawer, under its slider | Pull moves the allocation and announces it; Not now closes | Close, refocus the slider | Pull from: Up and down donors |

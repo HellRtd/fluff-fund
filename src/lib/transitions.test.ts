@@ -7,6 +7,7 @@ import {
   assignUnassignedTo,
   createGoal,
   createRule,
+  editGoal,
   moveAllocation,
   purchaseGoal,
   removeGoal,
@@ -113,4 +114,25 @@ test('createRule refuses a ninth rule', () => {
   }
   expect(state.rules).toHaveLength(8);
   expect(createRule(state, ruleInput('Skip 7'))).toBeNull();
+});
+
+test('editGoal changes only the fields given and keeps the id, savings and allocation', () => {
+  const before = seed.goals.find((g) => g.id === 'leica')!;
+  const next = editGoal(seed, 'leica', { name: '  Leica M11 Body ', targetCents: 250_000_000 })!;
+  expect(next.goals.find((g) => g.id === 'leica')).toEqual({ ...before, name: 'Leica M11 Body', shortName: 'Leica M11', targetCents: 250_000_000 });
+  expect(next.goals.filter((g) => g.id !== 'leica')).toEqual(seed.goals.filter((g) => g.id !== 'leica'));
+  expect(next.vaults).toBe(seed.vaults);
+});
+
+test('editGoal keeps the short name while the name stays', () => {
+  const next = editGoal(seed, 'embody', { name: 'Herman Miller Embody', category: 'Home' })!;
+  expect(next.goals.find((g) => g.id === 'embody')).toMatchObject({ shortName: 'Embody', category: 'Home' });
+});
+
+test('editGoal refuses an unknown goal, an invalid field and an edit that changes nothing', () => {
+  expect(editGoal(seed, 'nope', { name: 'X' })).toBeNull();
+  expect(editGoal(seed, 'leica', { name: ' ' })).toBeNull();
+  expect(editGoal(seed, 'leica', { targetCents: 100 })).toBeNull();
+  expect(editGoal(seed, 'leica', {})).toBeNull();
+  expect(editGoal(seed, 'leica', { name: 'Leica Q3 Camera' })).toBeNull();
 });

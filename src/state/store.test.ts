@@ -44,6 +44,28 @@ describe('app store', () => {
     expect(d.primaryGoalId).toBeNull();
     expect(d.vaults.find((v) => v.id === 'fixed-deposit')!.freeCashCents).toBe(210500000);
   });
+  test('editGoal pushes an undoable toast', () => {
+    const before = st.getState().data;
+    expect(st.getState().editGoal('leica', { name: 'Leica M11 Body' })).toBe(true);
+    const t = st.getState().toasts.at(-1)!;
+    expect(t.text).toBe('Leica M11 updated.');
+    st.getState().undoToast(t.id);
+    expect(st.getState().data).toBe(before);
+  });
+  test('editGoal down to the savings funds the goal, frees its allocation and clears the primary; Undo restores all', () => {
+    const before = st.getState().data;
+    expect(st.getState().editGoal('leica', { targetCents: 198500000 })).toBe(true);
+    expect(st.getState().data.goals.find((g) => g.id === 'leica')!.allocationCents).toBe(0);
+    expect(st.getState().data.primaryGoalId).toBeNull();
+    st.getState().undoToast(st.getState().toasts.at(-1)!.id);
+    expect(st.getState().data).toBe(before);
+  });
+  test('editGoal refuses an invalid edit and changes nothing', () => {
+    const before = st.getState().data;
+    expect(st.getState().editGoal('tokyo', { vaultId: 'buffer' })).toBe(false);
+    expect(st.getState().data).toBe(before);
+    expect(st.getState().toasts).toHaveLength(0);
+  });
   test('quickFund pushes an undoable toast', () => {
     const before = st.getState().data;
     expect(st.getState().quickFund('leica', 5000000)).toBe(true);
@@ -251,6 +273,7 @@ describe('the store writes through the FundWriter', () => {
       ['rebalance', () => s().rebalance('leica', 'reserve', 2_500_000), undefined],
       ['setAutoSweep', () => s().setAutoSweep(true), undefined],
       ['addGoal', () => s().addGoal(newGoal), null],
+      ['editGoal', () => s().editGoal('tokyo', { name: 'Kyoto' }), false],
       ['deleteGoal', () => s().deleteGoal('tokyo'), undefined],
       ['markPurchased', () => s().markPurchased('embody'), undefined],
       ['toggleRedirect', () => s().toggleRedirect('wine'), false],
@@ -579,6 +602,7 @@ describe('the store writes through the FundWriter', () => {
       ['setAutoSweep off', (s) => s.setAutoSweep(true), (s) => s.setAutoSweep(false), { area: 'goals', kind: 'edit', text: 'turned auto-sweep off.', subject: 'setAutoSweep' }],
       ['addGoal', null, (s) => s.addGoal(newGoal), { area: 'goals', kind: 'edit', text: 'added the goal Fellow Ode Grinder.', subject: 'addGoal:fellow-ode-grinder' }],
       ['addGoal with starting cents', null, (s) => s.addGoal({ ...newGoal, startingCents: 1_000_000 }), { area: 'goals', kind: 'move', text: 'added the goal Fellow Ode Grinder.', subject: 'addGoal:fellow-ode-grinder' }],
+      ['editGoal', null, (s) => s.editGoal('leica', { name: 'Leica M11 Body' }), { area: 'goals', kind: 'edit', text: 'edited the goal Leica M11.', subject: 'editGoal:leica' }],
       ['deleteGoal', null, (s) => s.deleteGoal('leica'), { area: 'goals', kind: 'move', text: 'deleted Leica Q3.', subject: 'deleteGoal:leica' }],
       ['markPurchased', null, (s) => s.markPurchased('leica'), { area: 'goals', kind: 'spend', text: 'marked Leica Q3 purchased.', subject: 'markPurchased:leica' }],
       ['toggleRedirect on', null, (s) => s.toggleRedirect('wine'), { area: 'goals', kind: 'edit', text: 'redirected Wine club to the primary focus.', subject: 'toggleRedirect:wine' }],

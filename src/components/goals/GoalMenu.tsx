@@ -5,7 +5,6 @@ import { announceBlocked, useCan } from '../../hooks/useCan';
 import { springs } from '../../motion/springs';
 import { appStore } from '../../state/store';
 import { BLOCKED_EDGE } from '../ui/blocked';
-import { focusAfterRemoval } from './focusAfterRemoval';
 
 interface GoalMenuProps {
   goalId: string;
@@ -15,9 +14,13 @@ interface GoalMenuProps {
 const ITEM =
   'flex h-11 w-full items-center rounded-xl px-3 text-left text-sm whitespace-nowrap text-ink hover:bg-fg/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent';
 
+const DIALOGS = [
+  { kind: 'edit', label: 'Edit goal' },
+  { kind: 'delete', label: 'Delete goal' },
+] as const;
+
 export function GoalMenu({ goalId, name }: GoalMenuProps) {
   const [open, setOpen] = useState(false);
-  const [armed, setArmed] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -26,7 +29,6 @@ export function GoalMenu({ goalId, name }: GoalMenuProps) {
 
   const close = (refocus: boolean) => {
     setOpen(false);
-    setArmed(false);
     if (refocus) button.current?.focus();
   };
 
@@ -113,27 +115,24 @@ export function GoalMenu({ goalId, name }: GoalMenuProps) {
             >
               Adjust allocation
             </button>
-            <button
-              ref={(el) => {
-                items.current[1] = el;
-              }}
-              type="button"
-              role="menuitem"
-              onBlur={() => setArmed(false)}
-              className={`${ITEM} ${armed ? 'font-medium text-accent' : ''}`}
-              onClick={() => {
-                if (!armed) {
-                  setArmed(true);
-                  appStore.getState().announce(`Press again to confirm deleting ${name}.`);
-                  return;
-                }
-                close(false);
-                focusAfterRemoval(goalId);
-                appStore.getState().deleteGoal(goalId);
-              }}
-            >
-              {armed ? 'Confirm delete' : 'Delete goal'}
-            </button>
+            {DIALOGS.map(({ kind, label }, i) => (
+              <button
+                key={kind}
+                ref={(el) => {
+                  items.current[i + 1] = el;
+                }}
+                type="button"
+                role="menuitem"
+                className={ITEM}
+                onClick={() => {
+                  // Focus goes to the menu button first, so the dialog returns it there.
+                  close(true);
+                  appStore.getState().openGoalDialog(kind, goalId);
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,44 +1,16 @@
-import { ChevronDown } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { formatMoney } from '../../lib/money';
 import type { NewGoalInput } from '../../lib/types';
 import { parseRupeesToCents, validateNewGoal, type NewGoalErrors } from '../../lib/validation';
 import { useSmoothScroll } from '../../motion/SmoothScroll';
 import { announceBlocked, useCan } from '../../hooks/useCan';
-import { appStore, useApp, useModel } from '../../state/store';
+import { appStore, useModel } from '../../state/store';
+import { CATEGORIES, CategoryField, CUSTOM, Field, FOCUS, NameField, RupeeInput, VaultField } from '../goals/GoalFields';
 import { AreaNote } from '../ui/AreaNote';
 import { BLOCKED_EDGE } from '../ui/blocked';
 import { AllocationSlider } from './AllocationSlider';
 
-const CATEGORIES = ['Equipment', 'Travel', 'Reserve', 'Workspace', 'Studio', 'Home'] as const;
-const CUSTOM = 'custom';
 const FIELD_ORDER = ['name', 'category', 'targetCents', 'startingCents', 'vaultId', 'allocationCents'] as const;
-
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent';
-const BOX =
-  'h-11 w-full rounded-xl border border-control bg-transparent text-[15px] text-ink aria-invalid:border-accent has-[[aria-invalid=true]]:border-accent';
-const BOX_FOCUS = 'focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-accent';
-
-function Field({ id, label, hint, error, children }: { id: string; label: ReactNode; hint?: ReactNode; error?: string; children: ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-2 block text-sm text-ink">
-        {label}
-      </label>
-      {children}
-      {hint && (
-        <p id={`${id}-hint`} className="m-0 mt-2 text-xs text-muted">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={`${id}-error`} className="m-0 mt-2 text-[13px] text-accent">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(' ') || undefined;
 
@@ -57,7 +29,6 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
   };
 
   const model = useModel();
-  const vaults = useApp((s) => s.data.vaults);
   const can = useCan('goals');
   const { scrollTo, start } = useSmoothScroll();
 
@@ -132,95 +103,21 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
         </p>
       )}
 
-      <Field id={ids.name} label="Name" error={errors.name}>
-        <input
-          id={ids.name}
-          type="text"
-          autoComplete="off"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          aria-invalid={errors.name ? true : undefined}
-          aria-describedby={err('name')}
-          className={`${BOX} px-3 ${FOCUS}`}
-        />
-      </Field>
+      <NameField id={ids.name} value={name} onChange={setName} error={errors.name} />
 
-      <div>
-        <div id={`${ids.category}-label`} className="mb-2 text-sm text-ink">
-          Category
-        </div>
-        <div
-          role="radiogroup"
-          aria-labelledby={`${ids.category}-label`}
-          aria-describedby={category === CUSTOM ? undefined : err('category')}
-          className="flex flex-wrap gap-2"
-        >
-          {[...CATEGORIES, CUSTOM].map((c) => {
-            const checked = category === c;
-            return (
-              <label
-                key={c}
-                className={`relative inline-flex h-11 cursor-pointer items-center rounded-full px-4 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${
-                  checked ? 'bg-fg/10 font-medium text-ink ring-1 ring-control' : 'border border-fg/15 text-muted hover:text-ink'
-                }`}
-              >
-                <input
-                  id={`${ids.category}-${c}`}
-                  type="radio"
-                  name={`${uid}-category`}
-                  value={c}
-                  checked={checked}
-                  onChange={() => setCategory(c)}
-                  className="sr-only"
-                />
-                {c === CUSTOM ? 'Custom' : c}
-              </label>
-            );
-          })}
-        </div>
-        {category === CUSTOM && (
-          <div className="mt-3">
-            <label htmlFor={ids.custom} className="mb-2 block text-sm text-ink">
-              Custom category
-            </label>
-            <input
-              id={ids.custom}
-              type="text"
-              autoComplete="off"
-              maxLength={24}
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-              aria-invalid={errors.category ? true : undefined}
-              aria-describedby={err('category')}
-              className={`${BOX} px-3 ${FOCUS}`}
-            />
-          </div>
-        )}
-        {errors.category && (
-          <p id={`${ids.category}-error`} className="m-0 mt-2 text-[13px] text-accent">
-            {errors.category}
-          </p>
-        )}
-      </div>
+      <CategoryField
+        id={ids.category}
+        customId={ids.custom}
+        category={category}
+        onCategory={setCategory}
+        custom={custom}
+        onCustom={setCustom}
+        error={errors.category}
+      />
 
       <div className="grid gap-6 sm:grid-cols-2">
         <Field id={ids.targetCents} label="Target price" error={errors.targetCents}>
-          <div className={`${BOX} ${BOX_FOCUS} flex items-center`}>
-            <span aria-hidden="true" className="pl-3 font-mono text-[13px] text-muted">
-              Rs
-            </span>
-            <input
-              id={ids.targetCents}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              aria-invalid={errors.targetCents ? true : undefined}
-              aria-describedby={err('targetCents')}
-              className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono tnum outline-none"
-            />
-          </div>
+          <RupeeInput id={ids.targetCents} value={target} onChange={setTarget} invalid={Boolean(errors.targetCents)} describedBy={err('targetCents')} />
         </Field>
         <Field
           id={ids.startingCents}
@@ -232,49 +129,18 @@ export function NewGoalForm({ autoFocus }: { autoFocus: boolean }) {
           }
           error={errors.startingCents}
         >
-          <div className={`${BOX} ${BOX_FOCUS} flex items-center`}>
-            <span aria-hidden="true" className="pl-3 font-mono text-[13px] text-muted">
-              Rs
-            </span>
-            <input
-              id={ids.startingCents}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0"
-              value={starting}
-              onChange={(e) => setStarting(e.target.value)}
-              aria-invalid={errors.startingCents ? true : undefined}
-              aria-describedby={describedBy(`${ids.startingCents}-hint`, err('startingCents'))}
-              className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono tnum outline-none placeholder:text-muted"
-            />
-          </div>
+          <RupeeInput
+            id={ids.startingCents}
+            value={starting}
+            onChange={setStarting}
+            placeholder="0"
+            invalid={Boolean(errors.startingCents)}
+            describedBy={describedBy(`${ids.startingCents}-hint`, err('startingCents'))}
+          />
         </Field>
       </div>
 
-      <Field id={ids.vaultId} label="Vault" error={errors.vaultId}>
-        <div className="relative">
-          <select
-            id={ids.vaultId}
-            value={vaultId}
-            onChange={(e) => setVaultId(e.target.value)}
-            aria-describedby={err('vaultId')}
-            className={`${BOX} appearance-none bg-surface pr-10 pl-3 ${FOCUS}`}
-          >
-            {vaults.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={16}
-            strokeWidth={1.5}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-muted"
-          />
-        </div>
-      </Field>
+      <VaultField id={ids.vaultId} value={vaultId} onChange={setVaultId} error={errors.vaultId} />
 
       <div>
         <AllocationSlider

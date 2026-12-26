@@ -85,7 +85,7 @@ Scope: the canvas comp (`docs/design/canvas-main.dc.html`, dark and light), the 
 | Projection chart | in hero | — | Hide tooltip | ←/→ markers, Home/End ends |
 | Star toggle | per card | Set or clear Primary Focus | — | — |
 | Quick-fund | per card | Deposit; toast with Undo | — | — |
-| Card menu | per card | Open popover, focus first item; after Delete, focus moves to the next card heading (else the previous, else the section title) | Close, refocus trigger | ↑/↓ items |
+| Card menu | per card | Open popover, focus first item; Edit goal and Delete goal open a dialog; after Delete, focus moves to the next card heading (else the previous, else the section title) | Close, refocus trigger | ↑/↓ items |
 | Allocation slider | in drawer | — | Close drawer | ←/→ Rs 1,000, Shift Rs 10,000, Home/End; at the limit →/↑/PageUp/End open the rebalance tradeoff |
 | Pull from another goal | in drawer, under a slider at its limit | Open the rebalance tradeoff, focus "Pull" | — | — |
 | Rebalance tradeoff: Pull from, Pull, Not now | in drawer, under its slider | Pull moves the allocation and announces it; Not now closes | Close, refocus the slider | Pull from: ↑/↓ donors |
