@@ -109,7 +109,7 @@ entry.
 
 **Writes outside store actions.** The session (`src/state/session.ts`) writes
 in three places: the first upload, the choose-local replace and the
-invalid-screen repair. This is accepted. `App` is not mounted and the store
+invalid-screen repair. This is accepted (owner, 26 Dec 2026). `App` is not mounted and the store
 holds no fund before the session is ready, so no component can reach these
 writes.
 
