@@ -1017,7 +1017,7 @@ async function shrinkPass(browser, theme) {
   for (const name of ['Leica Q3 Camera', 'Tokyo Sabbatical Fund', 'Emergency Liquidity Reserve', 'Herman Miller Embody']) {
     await page.getByRole('button', { name: `More options for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Delete goal' }).click();
-    await page.getByRole('menuitem', { name: 'Confirm delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete goal' }).click();
     await page.waitForTimeout(700);
     const heldOn = await page.evaluate(() => {
       const a = document.activeElement;
@@ -1536,6 +1536,84 @@ async function keyboardPass(browser, theme) {
     await page.waitForTimeout(900);
     row((await dialog(page).count()) === 0, 'Esc on the slider closes the drawer');
     await context.close();
+  }
+
+  // Card menu dialogs: Edit goal and Delete goal.
+  {
+    const { context, page } = await start();
+    const MENU = 'More options for Tokyo Sabbatical Fund';
+    const confirm = page.getByRole('alertdialog');
+    /** Opens the Tokyo menu from its button and presses the item `downs` below the first. */
+    const choose = async (downs) => {
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(400);
+      for (let i = 0; i < downs; i++) await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(900);
+    };
+    const inside = (role) => page.evaluate((r) => Boolean(document.activeElement?.closest(`[role="${r}"]`)), role);
+    const trapped = async (role) => {
+      for (let i = 0; i < 16; i++) {
+        await page.keyboard.press('Tab');
+        if (!(await inside(role))) return false;
+      }
+      return true;
+    };
+    await tabTo(page, /^More options for Tokyo Sabbatical Fund$/, 'the Tokyo menu');
+
+    await choose(1);
+    const onName = await page.evaluate(() => document.activeElement?.labels?.[0]?.textContent?.trim() ?? '');
+    await page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}-goal-edit.png`) });
+    await runAxe(page, `${theme} 1440 Edit goal`);
+    const editTrap = await trapped('dialog');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(900);
+    const editBack = await activeName(page);
+    row(onName === 'Name' && editTrap && editBack === MENU, `Edit goal: focus on "${onName}", Tab stays inside (${editTrap}), Esc returns to "${editBack}"`);
+
+    await choose(1);
+    await page.getByLabel('Target price', { exact: true }).last().fill('3500000');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(900);
+    const target = norm(await page.locator('#targets article', { hasText: 'Tokyo Sabbatical Fund' }).textContent());
+    row(target.includes('Rs 3,500,000') && (await activeName(page)) === MENU, 'Enter in Edit goal saves the new target and refocuses the menu button');
+
+    await choose(2);
+    const onKeep = await activeName(page);
+    await page.screenshot({ path: path.join(outDir, `desktop-1440-${theme}-goal-delete.png`) });
+    await runAxe(page, `${theme} 1440 Delete goal confirm`);
+    const deleteTrap = await trapped('alertdialog');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    const kept = (await confirm.count()) === 0 && (await activeName(page)) === MENU;
+    row(onKeep === 'Keep goal' && deleteTrap && kept, `Delete goal: focus on "${onKeep}", Tab stays inside (${deleteTrap}), Esc keeps the goal (${kept})`);
+
+    await choose(2);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(900);
+    const left = await page.getByRole('button', { name: MENU }).count();
+    const heading = await page.evaluate(() => document.activeElement?.tagName);
+    const undo = await page.getByRole('button', { name: 'Undo', exact: true }).count();
+    row(left === 0 && heading === 'H3' && undo === 1, `Enter on Delete goal deletes it (${left} left), focuses a card heading (${heading}) and offers Undo (${undo})`);
+    await context.close();
+
+    // Both dialogs fit 320 px.
+    const narrow = await freshPage(browser, theme, { width: 320, height: 640 });
+    await narrow.page.goto(url, { waitUntil: 'load' });
+    await narrow.page.waitForTimeout(2200);
+    for (const [item, role] of [['Edit goal', 'dialog'], ['Delete goal', 'alertdialog']]) {
+      await narrow.page.getByRole('button', { name: MENU }).click();
+      await narrow.page.getByRole('menuitem', { name: item }).click();
+      await narrow.page.waitForTimeout(900);
+      const box = await narrow.page.getByRole(role).boundingBox();
+      await narrow.page.screenshot({ path: path.join(outDir, `mobile-320-${theme}-${item.split(' ')[0].toLowerCase()}-goal.png`) });
+      await runAxe(narrow.page, `${theme} 320 ${item}`);
+      row(box.x >= 0 && box.x + box.width <= 320 && box.y >= 0, `${item} fits 320 px (x ${Math.round(box.x)}, width ${Math.round(box.width)})`);
+      await narrow.page.keyboard.press('Escape');
+      await narrow.page.waitForTimeout(900);
+    }
+    await narrow.context.close();
   }
 
   // Ledger: filters, redirect and undo.

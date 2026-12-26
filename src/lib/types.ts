@@ -98,6 +98,9 @@ export interface DepositPlan {
   draws: { vaultId: string; cents: Cents }[];
 }
 
+/** The fields a person edits on a goal. An edit carries only the ones that changed. */
+export type GoalEdit = Partial<Pick<Goal, 'name' | 'category' | 'targetCents' | 'vaultId'>>;
+
 export interface NewGoalInput {
   name: string;
   category: string;

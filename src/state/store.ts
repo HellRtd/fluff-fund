@@ -11,6 +11,7 @@ import {
   assignUnassignedTo,
   createGoal,
   createRule,
+  editGoal,
   moveAllocation,
   purchaseGoal,
   removeGoal,
@@ -31,7 +32,7 @@ import {
   type WriteResult,
 } from './fundWriter';
 import { modelFor } from './model';
-import type { AppState, Model, NewGoalInput } from '../lib/types';
+import type { AppState, GoalEdit, Model, NewGoalInput } from '../lib/types';
 
 export type SessionStatus = 'starting' | 'signed-out' | 'no-access' | 'not-set-up' | 'choose' | 'ready' | 'invalid' | 'failed';
 
@@ -47,6 +48,8 @@ export interface Session {
 
 export interface UiState {
   drawer: { open: boolean; tab: 'allocate' | 'new'; focusGoalId: string | null };
+  /** The open Edit goal panel or Delete goal confirm, and the goal it is about. */
+  goalDialog: { kind: 'edit' | 'delete'; goalId: string } | null;
   /** The account button's sharing and activity panel. */
   fundPanel: boolean;
   openVaultId: string | null;
@@ -86,6 +89,8 @@ export interface AppStore {
   rebalance(goalId: string, donorId: string, pullCents: Cents): void;
   setAutoSweep(on: boolean): void;
   addGoal(input: NewGoalInput): string | null;
+  /** Changes the fields given, with a toast and Undo. False when the edit is invalid or changes nothing. */
+  editGoal(id: string, edit: GoalEdit): boolean;
   deleteGoal(id: string): void;
   markPurchased(id: string): void;
   toggleRedirect(itemId: string): boolean;
@@ -112,6 +117,8 @@ export interface AppStore {
   can(area: Area): boolean;
   openDrawer(tab: 'allocate' | 'new', focusGoalId?: string): void;
   closeDrawer(): void;
+  openGoalDialog(kind: 'edit' | 'delete', goalId: string): void;
+  closeGoalDialog(): void;
   openFundPanel(): void;
   closeFundPanel(): void;
   setDrawerTab(tab: 'allocate' | 'new'): void;
@@ -143,6 +150,7 @@ const STAMP_WAIT_MS = 1000;
 
 const initialUi = (): UiState => ({
   drawer: { open: false, tab: 'allocate', focusGoalId: null },
+  goalDialog: null,
   fundPanel: false,
   openVaultId: 'fixed-deposit',
   highlightGoalId: null,
@@ -510,6 +518,16 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
         return local.id;
       },
 
+      editGoal(id, edit) {
+        if (!allowed('goals')) return false;
+        const before = get().data;
+        const next = editGoal(before, id, edit);
+        if (!next) return false;
+        const goal = next.goals.find((g) => g.id === id)!;
+        commitWithToast(before, { state: next, meta: change('goals', 'edit', `edited the goal ${goal.shortName}.`, `editGoal:${id}`) }, `${goal.shortName} updated.`);
+        return true;
+      },
+
       deleteGoal(id) {
         if (!allowed('goals')) return;
         const before = get().data;
@@ -706,6 +724,12 @@ export function createAppStore(initial: AppState, writer: FundWriter = nullWrite
       },
       closeDrawer() {
         set((s) => ({ ui: { ...s.ui, drawer: { ...s.ui.drawer, open: false } } }));
+      },
+      openGoalDialog(kind, goalId) {
+        set((s) => ({ ui: { ...s.ui, goalDialog: { kind, goalId } } }));
+      },
+      closeGoalDialog() {
+        set((s) => ({ ui: { ...s.ui, goalDialog: null } }));
       },
       openFundPanel() {
         set((s) => ({ ui: { ...s.ui, fundPanel: true } }));

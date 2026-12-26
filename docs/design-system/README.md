@@ -105,6 +105,7 @@ A sign-in alert is one 13 px `ink` line under the button, in a `role="alert"` pa
 | rebalance | "moved Rs 25,000 a month from Reserve to Leica Q3." |
 | setAutoSweep | "turned auto-sweep on." "turned auto-sweep off." |
 | addGoal | "added the goal Leica Q3 Camera." |
+| editGoal | "edited the goal Leica Q3." |
 | deleteGoal | "deleted Leica Q3." |
 | markPurchased | "marked Leica Q3 purchased." |
 | toggleRedirect | "redirected Wine Club to the primary focus." "stopped redirecting Wine Club." |
@@ -114,6 +115,26 @@ A sign-in alert is one 13 px `ink` line under the button, in a `role="alert"` pa
 | restoreBackup | "restored a backup." |
 | resetDemo | "reset the fund to demo data." |
 | undo | "undid a change (added Rs 5,000 to Leica Q3)." |
+
+### Goal dialogs copy
+
+The card menu reads "Adjust allocation", "Edit goal", "Delete goal" (`src/components/goals/`).
+
+| Where | Copy |
+|---|---|
+| Edit panel | Title "Edit goal", button "Save changes", hint "Rs 1,985,000 saved so far.", toast "Leica Q3 updated." |
+| Target below the savings | "Enter Rs 1,985,000 or more. That much is already saved." |
+| Vault change while the savings are sealed | "Break the seal on Treasury Bill Ladder first. It holds this goal’s savings." |
+| Delete confirm, title | "Delete Leica Q3 Camera?" |
+| Delete confirm, text | "The Rs 1,985,000 saved goes back to Fixed Deposit Reserve." or "Nothing is saved in it yet.", then "Its Rs 40,000 a month becomes unassigned." while it has an allocation |
+| Delete confirm, buttons | "Keep goal" and "Delete goal", toast "Leica Q3 deleted." |
+
+## Goal dialogs
+
+Both open from a goal card's menu, use existing tokens, sit over the `scrim`, trap focus and close on Esc.
+
+- **Edit goal.** The sharing panel's shell and title style, with the New goal form's fields for name, category, target price and vault. The savings, allocation and Primary Focus keep their own controls.
+- **Delete confirm.** An `alertdialog` centred on the page, at most 440 px wide, 24 px round, on `surface` with a `fg/8` hairline. The title is Instrument Serif at 26 px, the text 14 px `muted` with its amounts in JetBrains Mono `ink`. "Keep goal" is outlined in `control` and takes first focus. "Delete goal" is filled in `accent-fill`.
 
 ## Components added for the shared fund
 
